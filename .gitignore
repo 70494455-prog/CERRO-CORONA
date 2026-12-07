@@ -1,0 +1,17 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+dist-ssr/
+
+# Environment variables (nunca subir claves de Supabase a GitHub)
+.env
+.env.local
+.env.*.localx
+
+# Logs and editor
+*.log
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
