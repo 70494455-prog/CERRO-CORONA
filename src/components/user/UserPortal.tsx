@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   FilePlus2,
   FolderOpen,
+  GitBranch,
   Scale,
   Shield,
   UserCheck,
@@ -14,6 +15,8 @@ import { GRUPOS_INTERES, getGrupoMeta } from '../../data/catalogs';
 import { useAppStore } from '../../store/useAppStore';
 import type { GrupoInteresCodigo } from '../../types/domain';
 import { formatearFecha, formatearFechaHora } from '../../utils/deadlines';
+import { EvidenciasViewer } from '../common/EvidenciasViewer';
+import { FlujogramaOficialSSYMA } from '../common/FlujogramaOficialSSYMA';
 import {
   CriticidadBadge,
   EstadoBadge,
@@ -23,7 +26,7 @@ import {
 } from '../common/StatusBadges';
 import { CasoFormPorGrupo } from './CasoFormPorGrupo';
 
-type UserTab = 'expedientes' | 'nuevo' | 'perfiles' | 'notificaciones';
+type UserTab = 'expedientes' | 'nuevo' | 'perfiles' | 'notificaciones' | 'flujograma';
 
 export const UserPortal: React.FC = () => {
   const {
@@ -142,6 +145,11 @@ export const UserPortal: React.FC = () => {
               id: 'notificaciones',
               label: `Notificaciones${unreadCount > 0 ? ` (${unreadCount})` : ''}`,
               icon: <Bell className="h-4 w-4" />,
+            },
+            {
+              id: 'flujograma',
+              label: 'Flujograma SSYMA-P03.11',
+              icon: <GitBranch className="h-4 w-4" />,
             },
           ].map((item) => (
             <button
@@ -264,6 +272,17 @@ export const UserPortal: React.FC = () => {
                     <strong>Lugar / Comunidad:</strong> {selectedExp.lugarComunidad} ·{' '}
                     <strong>Área asignada:</strong> {selectedExp.areaInvolucrada}
                   </p>
+                </div>
+
+                {/* Evidencias adjuntas */}
+                <div>
+                  <h4 className="mb-2 text-sm font-bold text-slate-900">
+                    Evidencias y Documentos Adjuntos ({selectedExp.evidencias.length})
+                  </h4>
+                  <EvidenciasViewer
+                    evidencias={selectedExp.evidencias}
+                    emptyText="No se adjuntaron evidencias en este expediente."
+                  />
                 </div>
 
                 {/* Respuestas */}
@@ -456,7 +475,7 @@ export const UserPortal: React.FC = () => {
               >
                 {GRUPOS_INTERES.map((g) => (
                   <option key={g.codigo} value={g.codigo}>
-                    {g.nombre} {!g.habilitadoHoy ? '(Fase 2 - solo solicitud de perfil)' : ''}
+                    {g.nombre}
                   </option>
                 ))}
               </select>
@@ -512,6 +531,10 @@ export const UserPortal: React.FC = () => {
             </button>
           </form>
         </div>
+      )}
+
+      {tab === 'flujograma' && (
+        <FlujogramaOficialSSYMA etapaActiva={selectedExp?.etapaActual} />
       )}
 
       {tab === 'notificaciones' && (

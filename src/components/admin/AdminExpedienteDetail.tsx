@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ClipboardList,
   FileCheck2,
+  Languages,
   Paperclip,
   Plus,
   Scale,
@@ -18,6 +19,7 @@ import {
   TIPOS_CASO,
   getGrupoMeta,
 } from '../../data/catalogs';
+import { useLanguage } from '../../i18n/LanguageContext';
 import { useAppStore } from '../../store/useAppStore';
 import type {
   ActividadPlan,
@@ -27,6 +29,7 @@ import type {
   TipoCasoCodigo,
 } from '../../types/domain';
 import { calcularEstadoPlazo, formatearFecha, formatearFechaHora } from '../../utils/deadlines';
+import { EvidenciasViewer } from '../common/EvidenciasViewer';
 import { CriticidadBadge, EstadoBadge, FlujogramaResumen, PlazoBadge } from '../common/StatusBadges';
 
 interface Props {
@@ -49,6 +52,10 @@ export const AdminExpedienteDetail: React.FC<Props> = ({ expediente, onBack }) =
     agregarEvidencia,
     resolverApelacion,
   } = useAppStore();
+
+  const { translateViaApi } = useLanguage();
+  const [descTraducida, setDescTraducida] = useState<string | null>(null);
+  const [traduciendoDesc, setTraduciendoDesc] = useState(false);
 
   const [tab, setTab] = useState<DetailTab>(
     expediente.etapaActual === 1 ? 'etapa1' : expediente.etapaActual === 2 ? 'etapa2' : 'plan'
@@ -172,8 +179,28 @@ export const AdminExpedienteDetail: React.FC<Props> = ({ expediente, onBack }) =
         {/* Descripción y datos específicos del grupo */}
         <div className="mt-4 grid gap-4 rounded-xl border border-slate-200 bg-slate-50/60 p-4 md:grid-cols-2">
           <div className="text-xs text-slate-700">
-            <p className="font-semibold text-slate-900">Descripción del caso</p>
-            <p className="mt-1 leading-relaxed">{expediente.descripcion}</p>
+            <div className="flex items-center justify-between gap-2">
+              <p className="font-semibold text-slate-900">Descripción del caso</p>
+              <button
+                type="button"
+                disabled={traduciendoDesc}
+                onClick={async () => {
+                  if (descTraducida) {
+                    setDescTraducida(null);
+                    return;
+                  }
+                  setTraduciendoDesc(true);
+                  const r = await translateViaApi(expediente.descripcion, 'qu', 'es');
+                  if (r.ok && r.translatedText) setDescTraducida(r.translatedText);
+                  setTraduciendoDesc(false);
+                }}
+                className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"
+              >
+                <Languages className="h-3 w-3" />
+                {traduciendoDesc ? 'Traduciendo...' : descTraducida ? 'Ver original' : 'Traducir (QU → ES)'}
+              </button>
+            </div>
+            <p className="mt-1 leading-relaxed">{descTraducida ?? expediente.descripcion}</p>
             <p className="mt-2 text-slate-500">
               Fecha acontecimiento: <strong>{expediente.fechaAcontecimiento}</strong>
             </p>
@@ -696,39 +723,29 @@ export const AdminExpedienteDetail: React.FC<Props> = ({ expediente, onBack }) =
                   <input
                     type="file"
                     className="hidden"
-                    onChange={(e) => {
+                    onChange={async (e) => {
                       const f = e.target.files?.[0];
                       if (!f) return;
-                      agregarEvidencia(expediente.id, {
-                        tipo: 'acta',
+                      const esFoto = f.type.startsWith('image/');
+                      const tamanoTexto = `${Math.max(1, Math.round(f.size / 1024))} KB`;
+                      const res = await agregarEvidencia(expediente.id, {
+                        tipo: esFoto ? 'fotografia' : 'acta',
                         nombreArchivo: f.name,
-                        tamanoTexto: `${Math.max(1, Math.round(f.size / 1024))} KB`,
+                        tamanoTexto,
                         origen: 'administrador',
+                        file: f,
                       });
-                      notifySaved('Evidencia agregada al expediente.');
+                      notifySaved(
+                        res.ok
+                          ? 'Evidencia subida y guardada en el expediente.'
+                          : res.error ?? 'Error al guardar evidencia.'
+                      );
+                      e.target.value = '';
                     }}
                   />
                 </label>
               </div>
-              {expediente.evidencias.length === 0 ? (
-                <p className="text-xs text-slate-500">Sin archivos adjuntos aún.</p>
-              ) : (
-                <div className="space-y-2">
-                  {expediente.evidencias.map((ev) => (
-                    <div
-                      key={ev.id}
-                      className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-xs"
-                    >
-                      <span className="font-medium text-slate-800">
-                        {ev.nombreArchivo} <span className="text-slate-400">({ev.tamanoTexto})</span>
-                      </span>
-                      <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] uppercase text-slate-600">
-                        {ev.origen}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
+              <EvidenciasViewer evidencias={expediente.evidencias} />
             </div>
 
             {/* Control directo de estado */}

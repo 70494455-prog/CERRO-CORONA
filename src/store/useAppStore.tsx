@@ -28,6 +28,7 @@ import {
   sbSignUp,
   sbSolicitarApelacion,
   sbSolicitarPerfil,
+  sbSubirYRegistrarEvidencia,
   sbTestConnection,
 } from '../services/supabaseService';
 import {
@@ -105,7 +106,13 @@ export interface CrearExpedienteInput {
   fechaAcontecimiento: string;
   datosEspecificosGrupo: Record<string, string>;
   contactoOpcionalAnonimo?: string;
-  evidencias?: Array<{ tipo: EvidenciaAdjunta['tipo']; nombreArchivo: string; tamanoTexto: string; previewUrl?: string }>;
+  evidencias?: Array<{
+    tipo: EvidenciaAdjunta['tipo'];
+    nombreArchivo: string;
+    tamanoTexto: string;
+    previewUrl?: string;
+    file?: File;
+  }>;
 }
 
 interface AppContextValue extends PersistedState {
@@ -194,8 +201,15 @@ interface AppContextValue extends PersistedState {
   ) => void;
   agregarEvidencia: (
     expedienteId: string,
-    evidencia: { tipo: EvidenciaAdjunta['tipo']; nombreArchivo: string; tamanoTexto: string; origen: 'usuario' | 'administrador' }
-  ) => void;
+    evidencia: {
+      tipo: EvidenciaAdjunta['tipo'];
+      nombreArchivo: string;
+      tamanoTexto: string;
+      origen: 'usuario' | 'administrador';
+      previewUrl?: string;
+      file?: File;
+    }
+  ) => Promise<{ ok: boolean; error?: string }>;
   registrarConformidad: (expedienteId: string, conforme: boolean, comentario?: string) => void;
   solicitarApelacion: (expedienteId: string, fundamentos: string, documentosAdicionales: string[]) => void;
   resolverApelacion: (
@@ -565,6 +579,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       let credencialAnonima = input.modalidad === 'anonima' ? generarCredencialAnonima() : undefined;
       let expId = uid('exp');
 
+      let guardoEnSupabase = false;
       if (input.modalidad === 'anonima' && supabaseOnline) {
         const sbAnon = await sbCrearExpedienteAnonimo({
           grupoCodigo: input.grupoCodigo,
@@ -581,6 +596,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           expId = sbAnon.id;
           codigoExpediente = sbAnon.codigoExpediente;
           credencialAnonima = sbAnon.credencialPrivada;
+          guardoEnSupabase = true;
         }
       } else if (input.modalidad === 'identificada' && liveSession && currentUser && perfilId) {
         const sbIdent = await sbCrearExpedienteIdentificado({
@@ -600,18 +616,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return { ok: false, error: sbIdent.error ?? 'Error guardando en Supabase.' };
         }
         if (sbIdent.id) expId = sbIdent.id;
+        guardoEnSupabase = true;
       }
 
-      const evidencias: EvidenciaAdjunta[] = (input.evidencias ?? []).map((ev) => ({
-        id: uid('ev'),
-        expedienteId: expId,
-        tipo: ev.tipo,
-        nombreArchivo: ev.nombreArchivo,
-        tamanoTexto: ev.tamanoTexto,
-        previewUrl: ev.previewUrl,
-        origen: 'usuario',
-        fechaCarga: now,
-      }));
+      const evidencias: EvidenciaAdjunta[] = [];
+      for (const ev of input.evidencias ?? []) {
+        let rutaStorage: string | undefined;
+        if (guardoEnSupabase) {
+          const up = await sbSubirYRegistrarEvidencia({
+            expedienteId: expId,
+            tipo: ev.tipo,
+            nombreArchivo: ev.nombreArchivo,
+            origen: 'usuario',
+            file: ev.file,
+            anonimoAuth:
+              input.modalidad === 'anonima' && credencialAnonima
+                ? { codigo: codigoExpediente, credencial: credencialAnonima }
+                : undefined,
+          });
+          if (up.ok) rutaStorage = up.rutaStorage;
+        }
+        evidencias.push({
+          id: uid('ev'),
+          expedienteId: expId,
+          tipo: ev.tipo,
+          nombreArchivo: ev.nombreArchivo,
+          tamanoTexto: ev.tamanoTexto,
+          previewUrl: ev.previewUrl,
+          rutaStorage,
+          origen: 'usuario',
+          fechaCarga: now,
+        });
+      }
 
       const nuevo: Expediente = {
         id: expId,
@@ -970,19 +1006,49 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }));
   };
 
-  const agregarEvidencia: AppContextValue['agregarEvidencia'] = (expedienteId, evidencia) => {
+  const agregarEvidencia: AppContextValue['agregarEvidencia'] = async (expedienteId, evidencia) => {
     const now = new Date().toISOString();
+    let rutaStorage: string | undefined;
+
+    if (liveSession) {
+      const res = await sbSubirYRegistrarEvidencia({
+        expedienteId,
+        tipo: evidencia.tipo,
+        nombreArchivo: evidencia.nombreArchivo,
+        origen: evidencia.origen,
+        file: evidencia.file,
+      });
+      if (!res.ok) {
+        return { ok: false, error: res.error ?? 'No se pudo guardar la evidencia en Supabase.' };
+      }
+      rutaStorage = res.rutaStorage;
+    }
+
     setState((prev) => ({
       ...prev,
       expedientes: prev.expedientes.map((e) =>
         e.id === expedienteId
           ? {
               ...e,
-              evidencias: [...e.evidencias, { id: uid('ev'), expedienteId, ...evidencia, fechaCarga: now }],
+              evidencias: [
+                ...e.evidencias,
+                {
+                  id: uid('ev'),
+                  expedienteId,
+                  tipo: evidencia.tipo,
+                  nombreArchivo: evidencia.nombreArchivo,
+                  tamanoTexto: evidencia.tamanoTexto,
+                  origen: evidencia.origen,
+                  previewUrl: evidencia.previewUrl,
+                  rutaStorage,
+                  fechaCarga: now,
+                },
+              ],
             }
           : e
       ),
     }));
+    return { ok: true };
   };
 
   const registrarConformidad: AppContextValue['registrarConformidad'] = (expedienteId, conforme, comentario) => {

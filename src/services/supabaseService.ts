@@ -376,6 +376,7 @@ export async function sbFetchAppData(isAdmin: boolean, usuarioId: string): Promi
         nombreArchivo: String(ev.nombre_archivo),
         tamanoTexto: 'Archivo en Storage',
         origen: ev.origen as 'usuario' | 'administrador',
+        rutaStorage: ev.ruta_storage ? String(ev.ruta_storage) : undefined,
         fechaCarga: String(ev.fecha_carga),
       })),
       respuestas: respArr.map((r) => ({
@@ -916,4 +917,63 @@ export async function sbSolicitarApelacion(expedienteId: string, fundamentos: st
 export async function sbMarcarNotificacionLeida(id: string): Promise<void> {
   if (!supabase) return;
   await supabase.from('notificaciones').update({ leida: true }).eq('id', id);
+}
+
+export async function sbSubirYRegistrarEvidencia(payload: {
+  expedienteId: string;
+  tipo: 'documento' | 'fotografia' | 'acta' | 'otro';
+  nombreArchivo: string;
+  origen: 'usuario' | 'administrador';
+  file?: File;
+  anonimoAuth?: { codigo: string; credencial: string };
+}): Promise<{ ok: boolean; rutaStorage?: string; error?: string }> {
+  if (!supabase) return { ok: false, error: 'Supabase no configurado.' };
+
+  const safeName = payload.nombreArchivo.replace(/[^a-zA-Z0-9._-]/g, '_');
+  const storagePath = `${payload.expedienteId}/${Date.now()}-${safeName}`;
+  let rutaFinal = `local://${safeName}`;
+
+  if (payload.file) {
+    const { error: upErr } = await supabase.storage
+      .from('evidencias')
+      .upload(storagePath, payload.file, { upsert: false });
+
+    if (upErr) {
+      return { ok: false, error: `Error subiendo archivo a Storage: ${upErr.message}` };
+    }
+    rutaFinal = storagePath;
+  }
+
+  if (payload.anonimoAuth) {
+    const { error: rpcErr } = await supabase.rpc('registrar_evidencia_anonima', {
+      p_expediente_id: payload.expedienteId,
+      p_codigo: payload.anonimoAuth.codigo,
+      p_credencial_plana: payload.anonimoAuth.credencial,
+      p_tipo: payload.tipo,
+      p_nombre_archivo: payload.nombreArchivo,
+      p_ruta_storage: rutaFinal,
+    });
+    if (rpcErr) return { ok: false, error: rpcErr.message };
+    return { ok: true, rutaStorage: rutaFinal };
+  }
+
+  const { error: insErr } = await supabase.from('evidencias').insert({
+    expediente_id: payload.expedienteId,
+    tipo: payload.tipo,
+    nombre_archivo: payload.nombreArchivo,
+    ruta_storage: rutaFinal,
+    origen: payload.origen,
+  });
+
+  if (insErr) return { ok: false, error: insErr.message };
+  return { ok: true, rutaStorage: rutaFinal };
+}
+
+export async function sbObtenerUrlEvidencia(rutaStorage?: string): Promise<string | null> {
+  if (!supabase || !rutaStorage || rutaStorage.startsWith('local://')) return null;
+  const { data, error } = await supabase.storage
+    .from('evidencias')
+    .createSignedUrl(rutaStorage, 3600);
+  if (error || !data?.signedUrl) return null;
+  return data.signedUrl;
 }

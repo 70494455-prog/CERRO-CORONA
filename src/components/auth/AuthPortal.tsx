@@ -1,18 +1,22 @@
 import React, { useState } from 'react';
 import {
   Briefcase,
+  Building2,
   CheckCircle2,
   HardHat,
   KeyRound,
+  Landmark,
   Lock,
   Mail,
   Phone,
   Search,
   ShieldCheck,
+  Sparkles,
   UserPlus,
   Users,
 } from 'lucide-react';
 import { GRUPOS_INTERES, getGrupoMeta } from '../../data/catalogs';
+import { useLanguage } from '../../i18n/LanguageContext';
 import { ADMIN_EMAIL, useAppStore } from '../../store/useAppStore';
 import type { GrupoInteresCodigo } from '../../types/domain';
 
@@ -23,6 +27,7 @@ interface Props {
 
 export const AuthPortal: React.FC<Props> = ({ onOpenAnonimoForm, onOpenAnonimoConsulta }) => {
   const { login, loginDemoUser, registerUsuario, supabaseOnline } = useAppStore();
+  const { lang, t } = useLanguage();
   const [mode, setMode] = useState<'login' | 'register' | 'recover'>('login');
 
   // Login
@@ -116,52 +121,75 @@ export const AuthPortal: React.FC<Props> = ({ onOpenAnonimoForm, onOpenAnonimoCo
 
           <div className="relative z-10">
             <span className="inline-flex items-center gap-2 rounded-full bg-amber-500/20 px-3 py-1 text-xs font-semibold text-amber-300 backdrop-blur-sm">
-              Mina Cerro Corona · Plataforma Multiplataforma (PWA)
+              {t('hero_badge')}
             </span>
             <h1 className="mt-4 text-2xl font-extrabold tracking-tight sm:text-4xl">
-              Comunidad Conectada
+              {t('app_title')}
             </h1>
             <p className="mt-3 max-w-xl text-sm leading-relaxed text-slate-200">
-              Canal oficial y transparente para presentar, gestionar y dar seguimiento a solicitudes, quejas,
-              consultas, reportes, sugerencias y reclamos con control de plazos y flujograma en tiempo real.
+              {t('hero_desc')}
             </p>
 
-            <div className="mt-6 grid gap-3 sm:grid-cols-3">
+            <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3">
               {[
                 {
+                  codigo: 'COMUNIDAD',
                   icon: <Users className="h-4 w-4 text-amber-400" />,
-                  title: 'Comunidad y pobladores',
+                  title: lang === 'qu' ? t('group_COMUNIDAD') : 'Comunidad y pobladores',
                   sub: 'Afectación socioambiental y diálogo',
                   img: '/images/01_Fotografias/01_Originales_de_la_app/38_Experiencia_humana_comunidad.jpg',
                 },
                 {
+                  codigo: 'TRABAJADORES',
                   icon: <HardHat className="h-4 w-4 text-amber-400" />,
-                  title: 'Trabajadores',
+                  title: lang === 'qu' ? t('group_TRABAJADORES') : 'Trabajadores',
                   sub: 'SSYMA, clima y condiciones laborales',
                   img: '/images/01_Fotografias/01_Originales_de_la_app/40_Experiencia_humana_trabajadores.jpg',
                 },
                 {
+                  codigo: 'CONTRATISTAS',
                   icon: <Briefcase className="h-4 w-4 text-amber-400" />,
-                  title: 'Contratistas',
+                  title: lang === 'qu' ? t('group_CONTRATISTAS') : 'Contratistas',
                   sub: 'Contratos, pases y operación',
                   img: '/images/01_Fotografias/01_Originales_de_la_app/42_Experiencia_humana_contratistas.jpg',
                 },
+                {
+                  codigo: 'PROVEEDORES',
+                  icon: <Building2 className="h-4 w-4 text-amber-400" />,
+                  title: lang === 'qu' ? t('group_PROVEEDORES') : 'Proveedores',
+                  sub: 'Órdenes, entregas y pagos',
+                  img: '/images/01_Fotografias/01_Originales_de_la_app/41_Experiencia_humana_proveedores.jpg',
+                },
+                {
+                  codigo: 'AUTORIDADES',
+                  icon: <Landmark className="h-4 w-4 text-amber-400" />,
+                  title: lang === 'qu' ? t('group_AUTORIDADES') : 'Organizaciones y autoridades',
+                  sub: 'Mesas, convenios y territorio',
+                  img: '/images/01_Fotografias/01_Originales_de_la_app/39_Experiencia_humana_organizaciones.jpg',
+                },
+                {
+                  codigo: 'OTROS',
+                  icon: <Sparkles className="h-4 w-4 text-amber-400" />,
+                  title: lang === 'qu' ? t('group_OTROS') : 'Otros grupos de interés',
+                  sub: 'Consultas y reportes externos',
+                  img: '/images/01_Fotografias/01_Originales_de_la_app/36_Experiencia_humana_otro_perfil.jpg',
+                },
               ].map((g) => (
-                <div key={g.title} className="overflow-hidden rounded-2xl border border-white/15 bg-slate-950/50 backdrop-blur-sm">
-                  <img src={g.img} alt={g.title} className="h-20 w-full object-cover opacity-90" />
-                  <div className="p-3">
+                <div key={g.codigo} className="overflow-hidden rounded-2xl border border-white/15 bg-slate-950/50 backdrop-blur-sm">
+                  <img src={g.img} alt={g.title} className="h-16 w-full object-cover opacity-90" />
+                  <div className="p-2.5">
                     <div className="flex items-center gap-1.5">
                       {g.icon}
-                      <p className="text-xs font-bold text-white">{g.title}</p>
+                      <p className="text-[11px] font-bold text-white leading-tight">{g.title}</p>
                     </div>
-                    <p className="mt-1 text-[11px] text-slate-300">{g.sub}</p>
+                    <p className="mt-1 text-[10px] text-slate-300">{g.sub}</p>
                   </div>
                 </div>
               ))}
             </div>
           </div>
 
-          <div className="relative z-10 mt-7 flex flex-col gap-4 rounded-2xl border border-amber-400/30 bg-slate-950/70 p-4 backdrop-blur-sm sm:flex-row sm:items-center">
+          <div className="relative z-10 mt-6 flex flex-col gap-4 rounded-2xl border border-amber-400/30 bg-slate-950/70 p-4 backdrop-blur-sm sm:flex-row sm:items-center">
             <img
               src="/images/03_Personajes_Conecta/04_Conecta_1.webp"
               alt="Asistente Conecta"
@@ -169,10 +197,10 @@ export const AuthPortal: React.FC<Props> = ({ onOpenAnonimoForm, onOpenAnonimoCo
             />
             <div className="flex-1">
               <p className="text-xs font-bold uppercase tracking-wider text-amber-300">
-                Acceso sin registro (Modalidad Anónima)
+                {t('anon_title')}
               </p>
               <p className="mt-1 text-xs text-slate-300">
-                Presente un caso sin crear cuenta y reciba un código único con credencial privada para seguimiento seguro.
+                {t('anon_desc')}
               </p>
               <div className="mt-3 flex flex-wrap gap-2.5">
                 <button
@@ -181,7 +209,7 @@ export const AuthPortal: React.FC<Props> = ({ onOpenAnonimoForm, onOpenAnonimoCo
                   className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400"
                 >
                   <Lock className="h-4 w-4" />
-                  Presentar Caso Anónimo
+                  {t('anon_btn_new')}
                 </button>
                 <button
                   type="button"
@@ -189,7 +217,7 @@ export const AuthPortal: React.FC<Props> = ({ onOpenAnonimoForm, onOpenAnonimoCo
                   className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2 text-xs font-semibold text-white hover:bg-white/20"
                 >
                   <Search className="h-4 w-4" />
-                  Consultar con Código
+                  {t('anon_btn_check')}
                 </button>
               </div>
             </div>

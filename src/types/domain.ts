@@ -84,6 +84,7 @@ export interface EvidenciaAdjunta {
   nombreArchivo: string;
   tamanoTexto: string;
   origen: 'usuario' | 'administrador';
+  rutaStorage?: string;
   previewUrl?: string;
   fechaCarga: string;
 }

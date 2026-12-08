@@ -1,21 +1,26 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Briefcase,
+  Building2,
   CheckCircle2,
   Copy,
   FileText,
   HardHat,
   Image as ImageIcon,
+  Landmark,
+  Languages,
   Lock,
   Mic,
   MicOff,
   ShieldCheck,
+  Sparkles,
   Upload,
   Users,
   Volume2,
 } from 'lucide-react';
 import { GRUPOS_INTERES, getGrupoMeta } from '../../data/catalogs';
+import { useLanguage } from '../../i18n/LanguageContext';
 import { useAppStore } from '../../store/useAppStore';
 import type {
   EvidenciaAdjunta,
@@ -37,12 +42,18 @@ const GRUPO_ICON: Record<string, React.ReactNode> = {
   COMUNIDAD: <Users className="h-5 w-5" />,
   TRABAJADORES: <HardHat className="h-5 w-5" />,
   CONTRATISTAS: <Briefcase className="h-5 w-5" />,
+  PROVEEDORES: <Building2 className="h-5 w-5" />,
+  AUTORIDADES: <Landmark className="h-5 w-5" />,
+  OTROS: <Sparkles className="h-5 w-5" />,
 };
 
 const GRUPO_IMAGE: Record<string, string> = {
   COMUNIDAD: '/images/01_Fotografias/01_Originales_de_la_app/38_Experiencia_humana_comunidad.jpg',
   TRABAJADORES: '/images/01_Fotografias/01_Originales_de_la_app/40_Experiencia_humana_trabajadores.jpg',
   CONTRATISTAS: '/images/01_Fotografias/01_Originales_de_la_app/42_Experiencia_humana_contratistas.jpg',
+  PROVEEDORES: '/images/01_Fotografias/01_Originales_de_la_app/41_Experiencia_humana_proveedores.jpg',
+  AUTORIDADES: '/images/01_Fotografias/01_Originales_de_la_app/39_Experiencia_humana_organizaciones.jpg',
+  OTROS: '/images/01_Fotografias/01_Originales_de_la_app/36_Experiencia_humana_otro_perfil.jpg',
 };
 
 const QUE_NECESITAS_OPCIONES: Array<{
@@ -147,6 +158,7 @@ export const CasoFormPorGrupo: React.FC<Props> = ({
   onCancelar,
 }) => {
   const { currentUser, perfiles, crearExpediente, config } = useAppStore();
+  const { lang, t, translateViaApi } = useLanguage();
 
   const gruposActivosHoy = useMemo(() => GRUPOS_INTERES.filter((g) => g.habilitadoHoy), []);
   const perfilesAprobados = useMemo(() => {
@@ -191,12 +203,26 @@ export const CasoFormPorGrupo: React.FC<Props> = ({
     resumenTexto: '',
   });
   const [evidencias, setEvidencias] = useState<
-    Array<{ tipo: EvidenciaAdjunta['tipo']; nombreArchivo: string; tamanoTexto: string; previewUrl?: string }>
+    Array<{
+      tipo: EvidenciaAdjunta['tipo'];
+      nombreArchivo: string;
+      tamanoTexto: string;
+      previewUrl?: string;
+      file?: File;
+    }>
   >([]);
 
-  // Voz y audio
+  // Voz, audio y traducción
   const [dictando, setDictando] = useState(false);
+  const [interimText, setInterimText] = useState('');
+  const [traduciendo, setTraduciendo] = useState(false);
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
+
+  useEffect(() => {
+    return () => {
+      recognitionRef.current?.stop();
+    };
+  }, []);
 
   // Bloqueo anti doble registro
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -216,57 +242,117 @@ export const CasoFormPorGrupo: React.FC<Props> = ({
   };
 
   const handleToggleDictado = () => {
+    setError(null);
     if (dictando && recognitionRef.current) {
       recognitionRef.current.stop();
       setDictando(false);
+      setInterimText('');
       return;
     }
 
+    type SRInstance = {
+      lang: string;
+      continuous: boolean;
+      interimResults: boolean;
+      maxAlternatives: number;
+      onresult: (ev: {
+        resultIndex: number;
+        results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }>;
+      }) => void;
+      onerror: (ev: { error?: string }) => void;
+      onend: () => void;
+      start: () => void;
+      stop: () => void;
+    };
+
     const w = window as unknown as {
-      SpeechRecognition?: new () => {
-        lang: string;
-        continuous: boolean;
-        interimResults: boolean;
-        onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
-        onerror: () => void;
-        onend: () => void;
-        start: () => void;
-        stop: () => void;
-      };
-      webkitSpeechRecognition?: new () => {
-        lang: string;
-        continuous: boolean;
-        interimResults: boolean;
-        onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
-        onerror: () => void;
-        onend: () => void;
-        start: () => void;
-        stop: () => void;
-      };
+      SpeechRecognition?: new () => SRInstance;
+      webkitSpeechRecognition?: new () => SRInstance;
     };
 
     const SR = w.SpeechRecognition ?? w.webkitSpeechRecognition;
     if (!SR) {
-      setError('Tu navegador no soporta dictado directo por voz; puedes usar el micrófono del teclado de tu celular.');
+      setError('Tu navegador no soporta dictado directo por voz; usa Chrome/Edge o el micrófono del teclado de tu celular.');
       return;
     }
 
-    const rec = new SR();
-    rec.lang = 'es-PE';
-    rec.continuous = true;
-    rec.interimResults = false;
-    rec.onresult = (event) => {
-      let texto = '';
-      for (let i = 0; i < event.results.length; i++) {
-        texto += event.results[i][0].transcript + ' ';
+    const startWithLang = (langCode: string) => {
+      try {
+        const rec = new SR();
+        rec.lang = langCode;
+        rec.continuous = true;
+        rec.interimResults = true;
+        rec.maxAlternatives = 1;
+
+        rec.onresult = (event) => {
+          let finalChunk = '';
+          let interimChunk = '';
+          for (let i = event.resultIndex; i < event.results.length; i++) {
+            const res = event.results[i];
+            const transcript = res[0]?.transcript ?? '';
+            if (res.isFinal) {
+              finalChunk += transcript + ' ';
+            } else {
+              interimChunk += transcript;
+            }
+          }
+          setInterimText(interimChunk.trim());
+          if (finalChunk.trim()) {
+            setDescripcion((prev) => `${prev ? prev.trim() + ' ' : ''}${finalChunk.trim()}`.slice(0, 12000));
+          }
+        };
+
+        rec.onerror = (ev) => {
+          if (ev.error === 'language-not-supported' && langCode === 'es-PE') {
+            startWithLang('es-ES');
+            return;
+          }
+          if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
+            setError('Permiso de micrófono denegado. Habilita el micrófono en la barra del navegador.');
+          } else if (ev.error === 'audio-capture') {
+            setError('No se detectó ningún micrófono conectado.');
+          } else if (ev.error === 'no-speech') {
+            setError('No se escuchó voz. Acércate al micrófono e intenta de nuevo.');
+          } else if (ev.error && ev.error !== 'aborted') {
+            setError(`Error de dictado por voz (${ev.error}).`);
+          }
+          setDictando(false);
+          setInterimText('');
+        };
+
+        rec.onend = () => {
+          setDictando(false);
+          setInterimText('');
+        };
+
+        recognitionRef.current = rec;
+        setDictando(true);
+        rec.start();
+      } catch {
+        setDictando(false);
+        setInterimText('');
+        setError('No se pudo iniciar el micrófono. Verifica permisos HTTPS o del navegador.');
       }
-      setDescripcion((prev) => `${prev ? prev.trim() + ' ' : ''}${texto.trim()}`.slice(0, 12000));
     };
-    rec.onerror = () => setDictando(false);
-    rec.onend = () => setDictando(false);
-    recognitionRef.current = rec;
-    setDictando(true);
-    rec.start();
+
+    startWithLang('es-PE');
+  };
+
+  const handleTraducirDescripcion = async (targetLang: 'es' | 'qu') => {
+    if (!descripcion.trim() || traduciendo) return;
+    setError(null);
+    setTraduciendo(true);
+    try {
+      const from = targetLang === 'qu' ? 'es' : 'qu';
+      const res = await translateViaApi(descripcion, from, targetLang);
+      if (res.ok && res.translatedText) {
+        setDescripcion(res.translatedText.slice(0, 12000));
+      } else {
+        setError(res.error ?? 'No se pudo traducir el texto.');
+      }
+    } finally {
+      setTraduciendo(false);
+    }
   };
 
   const handleEscucharIndicaciones = () => {
@@ -294,12 +380,13 @@ export const CasoFormPorGrupo: React.FC<Props> = ({
               nombreArchivo: file.name,
               tamanoTexto,
               previewUrl: typeof reader.result === 'string' ? reader.result : undefined,
+              file,
             },
           ]);
         };
         reader.readAsDataURL(file);
       } else {
-        setEvidencias((prev) => [...prev, { tipo, nombreArchivo: file.name, tamanoTexto }]);
+        setEvidencias((prev) => [...prev, { tipo, nombreArchivo: file.name, tamanoTexto, file }]);
       }
     });
     e.target.value = '';
@@ -577,7 +664,9 @@ export const CasoFormPorGrupo: React.FC<Props> = ({
                       </span>
                     )}
                   </div>
-                  <p className="mt-2.5 text-sm font-bold text-slate-900">{grupo.nombre}</p>
+                  <p className="mt-2.5 text-sm font-bold text-slate-900">
+                    {lang === 'qu' ? t(`group_${grupo.codigo}`, grupo.nombre) : grupo.nombre}
+                  </p>
                   <p className="mt-0.5 text-[11px] leading-relaxed text-slate-600">{grupo.resumen}</p>
                 </div>
               </button>
@@ -935,7 +1024,7 @@ export const CasoFormPorGrupo: React.FC<Props> = ({
                 }`}
               >
                 {dictando ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5 text-amber-600" />}
-                {dictando ? 'Detener dictado' : 'Dictar por voz'}
+                {dictando ? t('voice_stop') : t('voice_dictate')}
               </button>
               <button
                 type="button"
@@ -943,10 +1032,30 @@ export const CasoFormPorGrupo: React.FC<Props> = ({
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
               >
                 <Volume2 className="h-3.5 w-3.5 text-sky-600" />
-                Escuchar indicaciones
+                {t('voice_listen')}
+              </button>
+              <button
+                type="button"
+                disabled={traduciendo || !descripcion.trim()}
+                onClick={() => handleTraducirDescripcion(lang === 'qu' ? 'es' : 'qu')}
+                title="Traducir descripción usando MyMemory API (ES ↔ QU)"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+              >
+                <Languages className="h-3.5 w-3.5 text-amber-700" />
+                {traduciendo
+                  ? 'Traduciendo...'
+                  : lang === 'qu'
+                    ? 'Traducir a Español'
+                    : 'Traducir a Quechua'}
               </button>
             </div>
           </div>
+
+          {interimText && (
+            <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs italic text-amber-900">
+              🎙 Escuchando: “{interimText}”
+            </p>
+          )}
 
           <textarea
             rows={4}
@@ -1008,7 +1117,11 @@ export const CasoFormPorGrupo: React.FC<Props> = ({
                 className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
               >
                 <div className="flex items-center gap-2 truncate">
-                  <FileText className="h-4 w-4 shrink-0 text-slate-500" />
+                  {ev.previewUrl ? (
+                    <img src={ev.previewUrl} alt={ev.nombreArchivo} className="h-9 w-9 shrink-0 rounded object-cover" />
+                  ) : (
+                    <FileText className="h-4 w-4 shrink-0 text-slate-500" />
+                  )}
                   <span className="truncate font-medium text-slate-800">{ev.nombreArchivo}</span>
                   <span className="text-slate-400">({ev.tamanoTexto})</span>
                 </div>
