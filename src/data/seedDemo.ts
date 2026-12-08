@@ -40,7 +40,7 @@ export const DEMO_USUARIOS: Usuario[] = [
     apellidos: 'Cerro Corona',
     correo: 'admin@cerrocorona.pe',
     celular: '976000100',
-    passwordHash: 'Admin2026!',
+    passwordHash: 'SOCIOLOGIA_2026',
     verificado: true,
     activo: true,
     fechaRegistro: daysAgoIso(60),

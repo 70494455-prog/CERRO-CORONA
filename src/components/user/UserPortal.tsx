@@ -72,7 +72,7 @@ export const UserPortal: React.FC = () => {
 
   const grupoNuevoMeta = getGrupoMeta(nuevoGrupo);
 
-  const handleSolicitarPerfil = (e: React.FormEvent) => {
+  const handleSolicitarPerfil = async (e: React.FormEvent) => {
     e.preventDefault();
     setPerfilMsg(null);
     for (const campo of grupoNuevoMeta.camposAcreditacion) {
@@ -81,7 +81,7 @@ export const UserPortal: React.FC = () => {
         return;
       }
     }
-    const res = solicitarPerfil(currentUser.id, nuevoGrupo, acreditacion);
+    const res = await solicitarPerfil(currentUser.id, nuevoGrupo, acreditacion);
     if (!res.ok) {
       setPerfilMsg({ tipo: 'err', texto: res.error ?? 'No se pudo solicitar el perfil.' });
       return;

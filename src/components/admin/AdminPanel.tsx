@@ -275,15 +275,20 @@ export const AdminPanel: React.FC = () => {
             {/* MÓDULO 1: DASHBOARD E INDICADORES */}
             {modulo === 'dashboard' && (
               <div className="space-y-6">
-                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-slate-900 p-5 text-white shadow-sm">
+                  <img
+                    src="/images/01_Fotografias/01_Originales_de_la_app/35_Fondo_panel_empresa.jpg"
+                    alt="Operación Mina Cerro Corona"
+                    className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-25"
+                  />
+                  <div className="relative z-10 flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <h1 className="text-xl font-bold text-slate-900">Dashboard e Indicadores de Gestión</h1>
-                      <p className="text-xs text-slate-500">
+                      <h1 className="text-xl font-bold text-white">Dashboard e Indicadores de Gestión</h1>
+                      <p className="text-xs text-slate-300">
                         Control integral de plazos (48h / 15 / 30 / 45 días), criticidad y grupos de interés.
                       </p>
                     </div>
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex flex-wrap gap-2 text-slate-900">
                       <select
                         value={filtroGrupo}
                         onChange={(e) => setFiltroGrupo(e.target.value)}

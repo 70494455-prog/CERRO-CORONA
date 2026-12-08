@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { LogOut, Mountain, Search, ShieldCheck, UserCircle2 } from 'lucide-react';
+import { Database, LogOut, Mountain, Search, ShieldCheck, UserCircle2 } from 'lucide-react';
 import { AdminPanel } from './components/admin/AdminPanel';
 import { AuthPortal } from './components/auth/AuthPortal';
 import { CasoFormPorGrupo } from './components/user/CasoFormPorGrupo';
@@ -10,7 +10,7 @@ import { AppProvider, useAppStore } from './store/useAppStore';
 type PublicView = 'home' | 'anonimo_form' | 'anonimo_consulta';
 
 const AppShell: React.FC = () => {
-  const { currentUser, logout } = useAppStore();
+  const { currentUser, logout, supabaseOnline, liveSession } = useAppStore();
   const [publicView, setPublicView] = useState<PublicView>('home');
 
   return (
@@ -23,8 +23,12 @@ const AppShell: React.FC = () => {
             onClick={() => setPublicView('home')}
             className="flex items-center gap-2.5 text-left"
           >
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-900 text-amber-400 shadow-sm">
-              <Mountain className="h-5 w-5" />
+            <div className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl bg-slate-900 shadow-sm">
+              <img
+                src="/images/04_Escudos_e_icono_app/45_icono_app.svg"
+                alt="Comunidad Conectada"
+                className="h-9 w-9 object-cover"
+              />
             </div>
             <div>
               <p className="text-sm font-extrabold tracking-tight text-slate-900 leading-none">
@@ -37,6 +41,20 @@ const AppShell: React.FC = () => {
           </button>
 
           <div className="flex items-center gap-2.5">
+            <span
+              className={`hidden md:inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium ${
+                supabaseOnline
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                  : 'border-amber-200 bg-amber-50 text-amber-800'
+              }`}
+            >
+              <Database className="h-3 w-3" />
+              {liveSession
+                ? 'Supabase en vivo'
+                : supabaseOnline
+                  ? 'Supabase conectado'
+                  : 'Modo Demo Local'}
+            </span>
             {!currentUser ? (
               <>
                 <button
@@ -124,8 +142,24 @@ const AppShell: React.FC = () => {
         )}
       </main>
 
-      <footer className="no-print border-t border-slate-200 bg-white py-4 text-center text-xs text-slate-500">
-        Comunidad Conectada · Mina Cerro Corona · Sistema Web Multiplataforma (PWA) · Ficha SSYMA-P03.11-F04
+      <footer className="no-print border-t border-slate-200 bg-white py-4 px-4 text-xs text-slate-500">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
+          <span>
+            Comunidad Conectada · Mina Cerro Corona · Sistema Web Multiplataforma (PWA) · Ficha SSYMA-P03.11-F04
+          </span>
+          <div className="flex items-center gap-3">
+            <img
+              src="/images/04_Escudos_e_icono_app/01_Escudo_Universidad_Nacional_del_Altiplano.webp"
+              alt="Universidad Nacional del Altiplano"
+              className="h-7 w-7 rounded-full object-contain"
+            />
+            <img
+              src="/images/04_Escudos_e_icono_app/02_Escudo_de_Sociologia.webp"
+              alt="Escuela Profesional de Sociología"
+              className="h-7 w-7 rounded-full object-contain"
+            />
+          </div>
+        </div>
       </footer>
     </div>
   );

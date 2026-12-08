@@ -1,18 +1,21 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  Briefcase,
   CheckCircle2,
   Copy,
   FileText,
   HardHat,
   Image as ImageIcon,
   Lock,
+  Mic,
+  MicOff,
   ShieldCheck,
   Upload,
   Users,
-  Briefcase,
+  Volume2,
 } from 'lucide-react';
-import { AREAS_CERRO_CORONA, GRUPOS_INTERES, TIPOS_CASO, getGrupoMeta } from '../../data/catalogs';
+import { GRUPOS_INTERES, getGrupoMeta } from '../../data/catalogs';
 import { useAppStore } from '../../store/useAppStore';
 import type {
   EvidenciaAdjunta,
@@ -21,6 +24,7 @@ import type {
   ModalidadCaso,
   TipoCasoCodigo,
 } from '../../types/domain';
+import { TerritorioMapaPicker, type TerritorioSelection } from './TerritorioMapaPicker';
 
 interface Props {
   modoInicial?: ModalidadCaso;
@@ -35,6 +39,107 @@ const GRUPO_ICON: Record<string, React.ReactNode> = {
   CONTRATISTAS: <Briefcase className="h-5 w-5" />,
 };
 
+const GRUPO_IMAGE: Record<string, string> = {
+  COMUNIDAD: '/images/01_Fotografias/01_Originales_de_la_app/38_Experiencia_humana_comunidad.jpg',
+  TRABAJADORES: '/images/01_Fotografias/01_Originales_de_la_app/40_Experiencia_humana_trabajadores.jpg',
+  CONTRATISTAS: '/images/01_Fotografias/01_Originales_de_la_app/42_Experiencia_humana_contratistas.jpg',
+};
+
+const QUE_NECESITAS_OPCIONES: Array<{
+  codigo: TipoCasoCodigo;
+  emoji: string;
+  titulo: string;
+  subtitulo: string;
+  ejemplo: string;
+  img: string;
+  preguntaTitulo: string;
+  labelDescripcion: string;
+}> = [
+  {
+    codigo: 'QUEJA',
+    emoji: '💬',
+    titulo: 'Queja · Algo me preocupa',
+    subtitulo: 'Quiero expresar mi malestar.',
+    ejemplo: 'Ej.: Me preocupa el polvo que llega a mi comunidad.',
+    img: '/images/01_Fotografias/01_Originales_de_la_app/29_Queja.jpg',
+    preguntaTitulo: 'Cuéntanos qué te preocupa',
+    labelDescripcion: 'Describe qué situación te genera malestar',
+  },
+  {
+    codigo: 'RECLAMO',
+    emoji: '🤝',
+    titulo: 'Reclamo · Necesito una solución',
+    subtitulo: 'Tengo un problema que deseo resolver.',
+    ejemplo: 'Ej.: Mi vivienda sufrió daños y necesito una solución.',
+    img: '/images/01_Fotografias/01_Originales_de_la_app/30_Reclamo.jpg',
+    preguntaTitulo: 'Cuéntanos qué problema necesitas resolver',
+    labelDescripcion: 'Describe el daño o problema y la solución que esperas',
+  },
+  {
+    codigo: 'CONSULTA',
+    emoji: '❔',
+    titulo: 'Consulta · Quiero información',
+    subtitulo: 'Tengo una pregunta o duda.',
+    ejemplo: 'Ej.: ¿Cuándo será la próxima reunión de mi comunidad?',
+    img: '/images/01_Fotografias/01_Originales_de_la_app/31_Consulta.jpg',
+    preguntaTitulo: 'Formula tu pregunta o consulta',
+    labelDescripcion: 'Escribe tu duda o qué información necesitas conocer',
+  },
+  {
+    codigo: 'REPORTE',
+    emoji: '⚠️',
+    titulo: 'Reporte · Quiero avisar de algo',
+    subtitulo: 'Observé un hecho que quiero comunicar.',
+    ejemplo: 'Ej.: Observé agua turbia en el canal o una condición insegura.',
+    img: '/images/01_Fotografias/01_Originales_de_la_app/32_Incidente.jpg',
+    preguntaTitulo: 'Detalla el hecho observado',
+    labelDescripcion: 'Describe qué observaste y cuándo ocurrió',
+  },
+  {
+    codigo: 'SUGERENCIAS',
+    emoji: '💡',
+    titulo: 'Sugerencia · Tengo una idea',
+    subtitulo: 'Quiero proponer una mejora.',
+    ejemplo: 'Ej.: Propongo mejorar el diálogo con las familias.',
+    img: '/images/01_Fotografias/01_Originales_de_la_app/33_Sugerencia.jpg',
+    preguntaTitulo: 'Propón una mejora',
+    labelDescripcion: '¿Qué propones mejorar en tu comunidad o área? (No repitas lo que ya respondiste.)',
+  },
+  {
+    codigo: 'SOLICITUD',
+    emoji: '♡',
+    titulo: 'Solicitud / No estoy seguro',
+    subtitulo: 'Necesito una gestión o ayuda para clasificar mi caso.',
+    ejemplo: 'Ej.: Quiero solicitar un apoyo o contar algo sin saber cómo clasificarlo.',
+    img: '/images/01_Fotografias/01_Originales_de_la_app/34_Por_clasificar.jpg',
+    preguntaTitulo: 'Cuéntanos tu solicitud o situación',
+    labelDescripcion: 'Explica lo que necesitas y el equipo te ayudará a clasificarlo',
+  },
+];
+
+const TEMAS_SOLICITUD: Array<{ id: string; label: string; icon: string; areaSugerida: string }> = [
+  { id: 'agua', label: 'Mejoras para el agua y ambiente', icon: '/images/02_Iconos_3D/12_Agua.webp', areaSugerida: 'Medio Ambiente y Monitoreo Hídrico' },
+  { id: 'ambiente', label: 'Polvo, ruido y cuidado ambiental', icon: '/images/02_Iconos_3D/13_Medio_ambiente.webp', areaSugerida: 'Medio Ambiente y Monitoreo Hídrico' },
+  { id: 'obras', label: 'Proyectos y obras comunitarias', icon: '/images/02_Iconos_3D/16_Infraestructura.webp', areaSugerida: 'Gerencia de Gestión y Desarrollo Social' },
+  { id: 'empleo', label: 'Empleo y capacitación local', icon: '/images/02_Iconos_3D/14_Empleo_local.webp', areaSugerida: 'Gestión Humana / Relaciones Laborales' },
+  { id: 'salud', label: 'Salud y seguridad comunitaria / laboral', icon: '/images/02_Iconos_3D/17_Salud_y_seguridad.webp', areaSugerida: 'Seguridad y Salud Ocupacional (SSYMA)' },
+  { id: 'dialogo', label: 'Mejorar el diálogo y compromisos', icon: '/images/02_Iconos_3D/15_Compromisos_sociales.webp', areaSugerida: 'Gerencia de Gestión y Desarrollo Social' },
+  { id: 'tierras', label: 'Tierras, vías y propiedad', icon: '/images/02_Iconos_3D/18_Tierras.webp', areaSugerida: 'Gerencia de Gestión y Desarrollo Social' },
+  { id: 'derechos', label: 'Respeto, trato y derechos humanos', icon: '/images/02_Iconos_3D/19_Derechos_humanos.webp', areaSugerida: 'Asuntos Legales y Cumplimiento' },
+  { id: 'otro', label: 'Otro tema / No sé cómo clasificarlo', icon: '/images/02_Iconos_3D/20_Otros.webp', areaSugerida: 'Gerencia de Gestión y Desarrollo Social' },
+];
+
+const RECURSOS_SUGERENCIA = [
+  'Capacitación',
+  'Infraestructura',
+  'Materiales',
+  'Asistencia técnica',
+  'Coordinación',
+  'Información',
+  'Otro (escribir)',
+  'No sé',
+];
+
 export const CasoFormPorGrupo: React.FC<Props> = ({
   modoInicial = 'identificada',
   grupoInicial,
@@ -44,7 +149,6 @@ export const CasoFormPorGrupo: React.FC<Props> = ({
   const { currentUser, perfiles, crearExpediente, config } = useAppStore();
 
   const gruposActivosHoy = useMemo(() => GRUPOS_INTERES.filter((g) => g.habilitadoHoy), []);
-
   const perfilesAprobados = useMemo(() => {
     if (!currentUser) return [];
     return perfiles.filter((p) => p.usuarioId === currentUser.id && p.estado === 'Aprobado');
@@ -63,24 +167,116 @@ export const CasoFormPorGrupo: React.FC<Props> = ({
   }, [grupoInicial, modalidad, perfilesAprobados]);
 
   const [grupoCodigo, setGrupoCodigo] = useState<GrupoInteresCodigo>(defaultGrupo);
-  const [tipoCaso, setTipoCaso] = useState<TipoCasoCodigo>('RECLAMO');
+  const [tipoCaso, setTipoCaso] = useState<TipoCasoCodigo>('QUEJA');
+  const [temaId, setTemaId] = useState<string>('otro');
+  const [verTodosTemas, setVerTodosTemas] = useState(false);
+
+  // Preguntas adaptativas según tipo de caso
+  const [recursosElegidos, setRecursosElegidos] = useState<string[]>([]);
+  const [recursoOtroTexto, setRecursoOtroTexto] = useState('');
+  const [detalleTipoCaso, setDetalleTipoCaso] = useState<Record<string, string>>({});
+
   const [asunto, setAsunto] = useState('');
   const [descripcion, setDescripcion] = useState('');
-  const [lugarComunidad, setLugarComunidad] = useState('');
   const [areaInvolucrada, setAreaInvolucrada] = useState('No estoy seguro / Derivar a Gestión Social');
   const [fechaAcontecimiento, setFechaAcontecimiento] = useState(new Date().toISOString().slice(0, 10));
   const [datosEspecificos, setDatosEspecificos] = useState<Record<string, string>>({});
   const [contactoOpcional, setContactoOpcional] = useState('');
+  const [territorio, setTerritorio] = useState<TerritorioSelection>({
+    region: '',
+    provincia: '',
+    distrito: '',
+    localidad: '',
+    noAplica: false,
+    resumenTexto: '',
+  });
   const [evidencias, setEvidencias] = useState<
     Array<{ tipo: EvidenciaAdjunta['tipo']; nombreArchivo: string; tamanoTexto: string; previewUrl?: string }>
   >([]);
+
+  // Voz y audio
+  const [dictando, setDictando] = useState(false);
+  const recognitionRef = useRef<{ stop: () => void } | null>(null);
+
+  // Bloqueo anti doble registro
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [creado, setCreado] = useState<Expediente | null>(null);
   const [copied, setCopied] = useState(false);
 
   const grupoMeta = getGrupoMeta(grupoCodigo);
-
+  const tipoMeta = QUE_NECESITAS_OPCIONES.find((o) => o.codigo === tipoCaso) ?? QUE_NECESITAS_OPCIONES[0];
+  const temaMeta = TEMAS_SOLICITUD.find((t) => t.id === temaId) ?? TEMAS_SOLICITUD[TEMAS_SOLICITUD.length - 1];
   const perfilAprobadoActual = perfilesAprobados.find((p) => p.grupoCodigo === grupoCodigo);
+
+  const temasVisibles = verTodosTemas ? TEMAS_SOLICITUD : TEMAS_SOLICITUD.slice(0, 5);
+
+  const toggleRecurso = (r: string) => {
+    setRecursosElegidos((prev) => (prev.includes(r) ? prev.filter((item) => item !== r) : [...prev, r]));
+  };
+
+  const handleToggleDictado = () => {
+    if (dictando && recognitionRef.current) {
+      recognitionRef.current.stop();
+      setDictando(false);
+      return;
+    }
+
+    const w = window as unknown as {
+      SpeechRecognition?: new () => {
+        lang: string;
+        continuous: boolean;
+        interimResults: boolean;
+        onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+        onerror: () => void;
+        onend: () => void;
+        start: () => void;
+        stop: () => void;
+      };
+      webkitSpeechRecognition?: new () => {
+        lang: string;
+        continuous: boolean;
+        interimResults: boolean;
+        onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+        onerror: () => void;
+        onend: () => void;
+        start: () => void;
+        stop: () => void;
+      };
+    };
+
+    const SR = w.SpeechRecognition ?? w.webkitSpeechRecognition;
+    if (!SR) {
+      setError('Tu navegador no soporta dictado directo por voz; puedes usar el micrófono del teclado de tu celular.');
+      return;
+    }
+
+    const rec = new SR();
+    rec.lang = 'es-PE';
+    rec.continuous = true;
+    rec.interimResults = false;
+    rec.onresult = (event) => {
+      let texto = '';
+      for (let i = 0; i < event.results.length; i++) {
+        texto += event.results[i][0].transcript + ' ';
+      }
+      setDescripcion((prev) => `${prev ? prev.trim() + ' ' : ''}${texto.trim()}`.slice(0, 12000));
+    };
+    rec.onerror = () => setDictando(false);
+    rec.onend = () => setDictando(false);
+    recognitionRef.current = rec;
+    setDictando(true);
+    rec.start();
+  };
+
+  const handleEscucharIndicaciones = () => {
+    if (!('speechSynthesis' in window)) return;
+    window.speechSynthesis.cancel();
+    const text = `${tipoMeta.titulo}. ${tipoMeta.labelDescripcion}. No incluyas datos privados de otras personas. Si no sabes algún detalle, puedes dejarlo sin responder.`;
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = 'es-PE';
+    window.speechSynthesis.speak(utter);
+  };
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>, tipo: EvidenciaAdjunta['tipo']) => {
     const files = e.target.files;
@@ -103,17 +299,15 @@ export const CasoFormPorGrupo: React.FC<Props> = ({
         };
         reader.readAsDataURL(file);
       } else {
-        setEvidencias((prev) => [
-          ...prev,
-          { tipo, nombreArchivo: file.name, tamanoTexto },
-        ]);
+        setEvidencias((prev) => [...prev, { tipo, nombreArchivo: file.name, tamanoTexto }]);
       }
     });
     e.target.value = '';
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setError(null);
 
     if (modalidad === 'identificada' && !perfilAprobadoActual) {
@@ -128,35 +322,72 @@ export const CasoFormPorGrupo: React.FC<Props> = ({
       }
     }
 
-    if (!asunto.trim() || !descripcion.trim() || !lugarComunidad.trim()) {
-      setError('Complete el asunto, la descripción detallada y el lugar o comunidad relacionada.');
+    if (!asunto.trim() && !descripcion.trim()) {
+      setError('Escriba al menos un asunto resumido o una descripción de su caso.');
       return;
     }
 
-    const res = crearExpediente({
-      modalidad,
-      grupoCodigo,
-      tipoCaso,
-      asunto,
-      descripcion,
-      lugarComunidad,
-      areaInvolucrada:
-        areaInvolucrada === 'No estoy seguro / Derivar a Gestión Social'
-          ? 'Gerencia de Gestión y Desarrollo Social'
-          : areaInvolucrada,
-      fechaAcontecimiento,
-      datosEspecificosGrupo: datosEspecificos,
-      contactoOpcionalAnonimo: modalidad === 'anonima' ? contactoOpcional.trim() || undefined : undefined,
-      evidencias,
-    });
+    const lugarFinal =
+      territorio.resumenTexto ||
+      datosEspecificos.comunidadOrigen ||
+      datosEspecificos.areaOperativa ||
+      'No especificado';
 
-    if (!res.ok || !res.expediente) {
-      setError(res.error ?? 'No se pudo registrar el expediente.');
-      return;
+    const asuntoFinal =
+      asunto.trim() || `${tipoMeta.titulo.split('·')[0].trim()} - ${temaMeta.label}`;
+
+    const datosCombinados: Record<string, string> = {
+      ...datosEspecificos,
+      temaElegido: temaMeta.label,
+      ...detalleTipoCaso,
+      ...(recursosElegidos.length > 0
+        ? {
+            recursosNecesarios: [
+              ...recursosElegidos,
+              recursoOtroTexto ? `Detalle otro: ${recursoOtroTexto}` : '',
+            ]
+              .filter(Boolean)
+              .join(', '),
+          }
+        : {}),
+      ...(territorio.region ? { region: territorio.region } : {}),
+      ...(territorio.provincia ? { provincia: territorio.provincia } : {}),
+      ...(territorio.distrito ? { distrito: territorio.distrito } : {}),
+      ...(territorio.localidad ? { localidad: territorio.localidad } : {}),
+      ...(territorio.lat !== undefined && territorio.lng !== undefined
+        ? { coordenadas: `${territorio.lat.toFixed(5)}, ${territorio.lng.toFixed(5)}` }
+        : {}),
+    };
+
+    setIsSubmitting(true);
+    try {
+      const res = await crearExpediente({
+        modalidad,
+        grupoCodigo,
+        tipoCaso,
+        asunto: asuntoFinal,
+        descripcion: descripcion.trim() || asuntoFinal,
+        lugarComunidad: lugarFinal,
+        areaInvolucrada:
+          areaInvolucrada === 'No estoy seguro / Derivar a Gestión Social'
+            ? temaMeta.areaSugerida
+            : areaInvolucrada,
+        fechaAcontecimiento,
+        datosEspecificosGrupo: datosCombinados,
+        contactoOpcionalAnonimo: modalidad === 'anonima' ? contactoOpcional.trim() || undefined : undefined,
+        evidencias,
+      });
+
+      if (!res.ok || !res.expediente) {
+        setError(res.error ?? 'No se pudo registrar el expediente.');
+        return;
+      }
+
+      setCreado(res.expediente);
+      onSuccess?.(res.expediente);
+    } finally {
+      setIsSubmitting(false);
     }
-
-    setCreado(res.expediente);
-    onSuccess?.(res.expediente);
   };
 
   if (creado) {
@@ -228,6 +459,8 @@ export const CasoFormPorGrupo: React.FC<Props> = ({
               setAsunto('');
               setDescripcion('');
               setDatosEspecificos({});
+              setDetalleTipoCaso({});
+              setRecursosElegidos([]);
               setEvidencias([]);
             }}
             className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
@@ -250,13 +483,13 @@ export const CasoFormPorGrupo: React.FC<Props> = ({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
-      {/* Selector de Modalidad */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      {/* 1. Modalidad y Grupo */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="text-base font-bold text-slate-900">1. Modalidad de presentación</h3>
+            <h3 className="text-base font-bold text-slate-900">1. Modalidad y Grupo de Interés</h3>
             <p className="text-xs text-slate-500">
-              Puede registrar el caso con su cuenta aprobada o de forma anónima con código privado de seguimiento.
+              Elige si deseas registrarlo con tu cuenta aprobada o de manera anónima.
             </p>
           </div>
           <div className="flex rounded-xl bg-slate-100 p-1">
@@ -288,48 +521,26 @@ export const CasoFormPorGrupo: React.FC<Props> = ({
           </div>
         </div>
 
-        {modalidad === 'identificada' && currentUser && (
-          <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-xs text-emerald-900">
-            <strong>Titular verificado:</strong> {currentUser.nombres} {currentUser.apellidos} ·{' '}
-            {currentUser.correo ?? currentUser.celular}
-          </div>
-        )}
-
         {modalidad === 'anonima' && (
-          <div className="mt-4 space-y-3 rounded-xl border border-amber-200 bg-amber-50/70 p-4 text-xs text-amber-900">
+          <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/70 p-4 text-xs text-amber-900">
             <p>
-              <strong>Protección de identidad:</strong> No solicitaremos sus datos personales. Al enviar, recibirá un{' '}
-              <strong>Código de Expediente</strong> y una <strong>Credencial Privada</strong> para hacer seguimiento.
+              <strong>Protección de identidad:</strong> No solicitaremos sus datos personales. Recibirá un código único
+              y una credencial privada para seguimiento.
             </p>
-            <div>
-              <label className="block font-medium text-amber-950">
-                Canal de contacto opcional (solo si desea recibir avisos de respuesta)
-              </label>
-              <input
-                type="text"
-                value={contactoOpcional}
-                onChange={(e) => setContactoOpcional(e.target.value)}
-                placeholder="Opcional: correo alternativo o número de contacto"
-                className="mt-1 w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:border-amber-500 focus:outline-none"
-              />
-            </div>
+            <input
+              type="text"
+              value={contactoOpcional}
+              onChange={(e) => setContactoOpcional(e.target.value)}
+              placeholder="Opcional: correo alternativo o celular solo para avisos de respuesta"
+              className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs text-slate-800"
+            />
           </div>
         )}
-      </div>
 
-      {/* Selector de los 3 Grupos de Interés */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <h3 className="text-base font-bold text-slate-900">2. Seleccione el Grupo de Interés</h3>
-        <p className="text-xs text-slate-500">
-          El formulario se adapta automáticamente según la perspectiva y requerimientos del grupo seleccionado.
-        </p>
-
-        <div className="mt-4 grid gap-3 md:grid-cols-3">
+        <div className="grid gap-3 md:grid-cols-3">
           {gruposActivosHoy.map((grupo) => {
             const selected = grupoCodigo === grupo.codigo;
             const aprobado = perfilesAprobados.some((p) => p.grupoCodigo === grupo.codigo);
-            const disabledIdentificado = modalidad === 'identificada' && !aprobado;
-
             return (
               <button
                 key={grupo.codigo}
@@ -338,82 +549,297 @@ export const CasoFormPorGrupo: React.FC<Props> = ({
                   setGrupoCodigo(grupo.codigo);
                   setDatosEspecificos({});
                 }}
-                className={`flex flex-col items-start rounded-xl border p-4 text-left transition ${
+                className={`flex flex-col items-start overflow-hidden rounded-xl border text-left transition ${
                   selected
                     ? 'border-amber-500 bg-amber-50/50 ring-2 ring-amber-400/40'
                     : 'border-slate-200 bg-white hover:border-slate-300'
                 }`}
               >
-                <div className="flex w-full items-center justify-between">
-                  <div
-                    className={`flex h-9 w-9 items-center justify-center rounded-lg ${
-                      selected ? 'bg-amber-600 text-white' : 'bg-slate-100 text-slate-700'
-                    }`}
-                  >
-                    {GRUPO_ICON[grupo.codigo]}
-                  </div>
-                  {modalidad === 'identificada' && (
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                        aprobado ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'
+                {GRUPO_IMAGE[grupo.codigo] && (
+                  <img src={GRUPO_IMAGE[grupo.codigo]} alt={grupo.nombre} className="h-24 w-full object-cover" />
+                )}
+                <div className="w-full p-3.5">
+                  <div className="flex w-full items-center justify-between">
+                    <div
+                      className={`flex h-8 w-8 items-center justify-center rounded-lg ${
+                        selected ? 'bg-amber-600 text-white' : 'bg-slate-100 text-slate-700'
                       }`}
                     >
-                      {aprobado ? 'Perfil aprobado' : 'Sin aprobar'}
-                    </span>
-                  )}
+                      {GRUPO_ICON[grupo.codigo]}
+                    </div>
+                    {modalidad === 'identificada' && (
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                          aprobado ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'
+                        }`}
+                      >
+                        {aprobado ? 'Perfil aprobado' : 'Sin aprobar'}
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-2.5 text-sm font-bold text-slate-900">{grupo.nombre}</p>
+                  <p className="mt-0.5 text-[11px] leading-relaxed text-slate-600">{grupo.resumen}</p>
                 </div>
-                <p className="mt-3 text-sm font-bold text-slate-900">{grupo.nombre}</p>
-                <p className="mt-1 text-xs leading-relaxed text-slate-600">{grupo.resumen}</p>
-                {disabledIdentificado && (
-                  <p className="mt-2 text-[11px] font-medium text-rose-600">
-                    Requiere aprobación para envío identificado (o cambie a modalidad Anónima).
-                  </p>
-                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 2. ¿Qué necesitas hacer? */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
+        <div>
+          <h3 className="text-base font-bold text-slate-900">2. ¿Qué necesitas hacer?</h3>
+          <p className="text-xs text-slate-500">
+            Elige la opción que mejor describa tu situación. Fotografías institucionales de referencia; no representan casos ni solicitantes reales.
+          </p>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {QUE_NECESITAS_OPCIONES.map((op) => {
+            const active = tipoCaso === op.codigo;
+            return (
+              <button
+                key={op.codigo}
+                type="button"
+                onClick={() => setTipoCaso(op.codigo)}
+                className={`group flex flex-col overflow-hidden rounded-2xl border text-left transition ${
+                  active
+                    ? 'border-amber-600 bg-amber-50/50 ring-2 ring-amber-400/40'
+                    : 'border-slate-200 bg-white hover:border-slate-300'
+                }`}
+              >
+                <div className="relative h-24 w-full overflow-hidden bg-slate-100">
+                  <img
+                    src={op.img}
+                    alt={op.titulo}
+                    className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                  />
+                  <span className="absolute left-2.5 top-2.5 rounded-full bg-white/95 px-2 py-0.5 text-sm shadow">
+                    {op.emoji}
+                  </span>
+                </div>
+                <div className="p-3.5">
+                  <p className="text-sm font-bold text-slate-900">{op.titulo}</p>
+                  <p className="mt-0.5 text-xs font-medium text-slate-700">{op.subtitulo}</p>
+                  <p className="mt-1.5 text-[11px] italic text-slate-500">{op.ejemplo}</p>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 3. ¿De qué trata tu solicitud? */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-base font-bold text-slate-900">3. ¿De qué trata tu solicitud?</h3>
+            <p className="text-xs text-slate-500">
+              Elige un tema si lo reconoces. Si no, podemos ayudarte a clasificarlo.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setVerTodosTemas((v) => !v)}
+            className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            {verTodosTemas ? 'Ver temas principales' : 'Ver todos los temas'}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+          {temasVisibles.map((t) => {
+            const selected = temaId === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTemaId(t.id)}
+                className={`flex flex-col items-center rounded-xl border p-3 text-center transition ${
+                  selected
+                    ? 'border-slate-900 bg-slate-900 text-white shadow-sm'
+                    : 'border-slate-200 bg-slate-50/70 text-slate-800 hover:bg-slate-100'
+                }`}
+              >
+                <img src={t.icon} alt={t.label} className="h-12 w-12 object-contain" />
+                <span className="mt-2 text-xs font-semibold leading-snug">{t.label}</span>
               </button>
             );
           })}
         </div>
 
-        {/* Guía contextual del grupo seleccionado */}
-        <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-700">
-          <span className="font-semibold text-slate-900">Enfoque para {grupoMeta.nombre}:</span> {grupoMeta.enfoque}
+        <div className="rounded-xl bg-slate-100 px-3.5 py-2 text-xs text-slate-700">
+          <strong>Tema elegido:</strong> {temaMeta.label}
         </div>
       </div>
 
-      {/* Formulario Dinámico del Grupo + Datos Generales */}
+      {/* 4. Más preguntas sobre tu caso (adaptadas levemente por tipo de caso + grupo de interés) */}
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-5">
         <div>
-          <h3 className="text-base font-bold text-slate-900">
-            3. Detalle del caso · Formulario {grupoMeta.nombre}
-          </h3>
-          <p className="text-xs text-slate-500">Complete los datos para iniciar la atención en el flujograma.</p>
+          <h3 className="text-base font-bold text-slate-900">4. Más preguntas sobre tu caso</h3>
+          <p className="text-xs text-slate-500">
+            Elige una respuesta. Si no está en la lista, marca Otro. Si no sabes, puedes dejarla en blanco.
+          </p>
         </div>
 
-        {/* Tipo de caso */}
-        <div>
-          <label className="mb-2 block text-xs font-semibold uppercase tracking-wide text-slate-600">
-            Tipo de caso
-          </label>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
-            {TIPOS_CASO.map((t) => (
-              <button
-                key={t.codigo}
-                type="button"
-                onClick={() => setTipoCaso(t.codigo)}
-                title={t.descripcion}
-                className={`rounded-xl border px-3 py-2 text-center text-xs font-semibold transition ${
-                  tipoCaso === t.codigo
-                    ? 'border-slate-900 bg-slate-900 text-white'
-                    : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
-                }`}
-              >
-                {t.nombre}
-              </button>
-            ))}
+        {/* Pregunta especial para Sugerencia o Solicitud */}
+        {(tipoCaso === 'SUGERENCIAS' || tipoCaso === 'SOLICITUD') && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-4 space-y-3">
+            <p className="text-xs font-bold text-slate-900">
+              ¿Qué se necesita para hacerla realidad? (opcional) — Marca todas las opciones que correspondan
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {RECURSOS_SUGERENCIA.map((rec) => {
+                const checked = recursosElegidos.includes(rec);
+                return (
+                  <button
+                    key={rec}
+                    type="button"
+                    onClick={() => toggleRecurso(rec)}
+                    className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
+                      checked
+                        ? 'border-amber-600 bg-amber-600 text-white'
+                        : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    {checked ? '✓ ' : ''}
+                    {rec}
+                  </button>
+                );
+              })}
+            </div>
+            {recursosElegidos.includes('Otro (escribir)') && (
+              <input
+                type="text"
+                value={recursoOtroTexto}
+                onChange={(e) => setRecursoOtroTexto(e.target.value)}
+                placeholder="Especifica qué otro recurso se necesita..."
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+              />
+            )}
           </div>
-        </div>
+        )}
 
-        {/* Campos específicos del grupo */}
+        {/* Variación leve para Queja / Reclamo / Reporte / Consulta */}
+        {tipoCaso === 'QUEJA' && (
+          <div className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700">¿Con qué frecuencia ocurre? (opcional)</label>
+              <select
+                value={detalleTipoCaso.frecuencia ?? ''}
+                onChange={(e) => setDetalleTipoCaso((p) => ({ ...p, frecuencia: e.target.value }))}
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+              >
+                <option value="">Elegir (opcional)</option>
+                <option value="Ocurrió una vez">Ocurrió una vez</option>
+                <option value="Ocurre varias veces por semana">Ocurre varias veces por semana</option>
+                <option value="Es continuo / todos los días">Es continuo / todos los días</option>
+                <option value="No sé">No sé</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700">¿Desde cuándo te preocupa?</label>
+              <input
+                type="text"
+                value={detalleTipoCaso.desdeCuando ?? ''}
+                onChange={(e) => setDetalleTipoCaso((p) => ({ ...p, desdeCuando: e.target.value }))}
+                placeholder="Ej. Desde hace 2 semanas / Hoy por la mañana"
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+              />
+            </div>
+          </div>
+        )}
+
+        {tipoCaso === 'RECLAMO' && (
+          <div className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700">¿Qué tipo de afectación directa ocurrió?</label>
+              <select
+                value={detalleTipoCaso.tipoAfectacionReclamo ?? ''}
+                onChange={(e) => setDetalleTipoCaso((p) => ({ ...p, tipoAfectacionReclamo: e.target.value }))}
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+              >
+                <option value="">Elegir (opcional)</option>
+                <option value="Daño material / vivienda / predio">Daño material / vivienda / predio</option>
+                <option value="Recurso hídrico o ambiental">Recurso hídrico o ambiental</option>
+                <option value="Incumplimiento de acuerdo o contrato">Incumplimiento de acuerdo o contrato</option>
+                <option value="Otro">Otro</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700">¿Qué solución esperas recibir?</label>
+              <input
+                type="text"
+                value={detalleTipoCaso.solucionEsperada ?? ''}
+                onChange={(e) => setDetalleTipoCaso((p) => ({ ...p, solucionEsperada: e.target.value }))}
+                placeholder="Ej. Inspección técnica y reparación"
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+              />
+            </div>
+          </div>
+        )}
+
+        {tipoCaso === 'REPORTE' && (
+          <div className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700">¿El hecho sigue ocurriendo ahora?</label>
+              <select
+                value={detalleTipoCaso.sigueOcurriendo ?? ''}
+                onChange={(e) => setDetalleTipoCaso((p) => ({ ...p, sigueOcurriendo: e.target.value }))}
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+              >
+                <option value="">Elegir (opcional)</option>
+                <option value="Sí, continúa ahora">Sí, continúa ahora</option>
+                <option value="Ya pasó, pero dejó efectos">Ya pasó, pero dejó efectos</option>
+                <option value="No sé">No sé</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700">¿Hubo personas o áreas expuestas?</label>
+              <input
+                type="text"
+                value={detalleTipoCaso.expuestos ?? ''}
+                onChange={(e) => setDetalleTipoCaso((p) => ({ ...p, expuestos: e.target.value }))}
+                placeholder="Ej. Transeúntes, canal de riego, trabajadores..."
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+              />
+            </div>
+          </div>
+        )}
+
+        {tipoCaso === 'CONSULTA' && (
+          <div className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700">Tipo de información solicitada</label>
+              <select
+                value={detalleTipoCaso.tipoConsulta ?? ''}
+                onChange={(e) => setDetalleTipoCaso((p) => ({ ...p, tipoConsulta: e.target.value }))}
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+              >
+                <option value="">Elegir (opcional)</option>
+                <option value="Fechas de reuniones o mesas de diálogo">Fechas de reuniones o mesas de diálogo</option>
+                <option value="Monitoreos de agua o ambiente">Monitoreos de agua o ambiente</option>
+                <option value="Convocatorias de empleo o proveedores">Convocatorias de empleo o proveedores</option>
+                <option value="Otro">Otro</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700">¿Cómo prefieres la respuesta?</label>
+              <select
+                value={detalleTipoCaso.medioRespuestaConsulta ?? ''}
+                onChange={(e) => setDetalleTipoCaso((p) => ({ ...p, medioRespuestaConsulta: e.target.value }))}
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+              >
+                <option value="Por la plataforma">Por la plataforma</option>
+                <option value="Correo / WhatsApp">Correo / WhatsApp</option>
+                <option value="Reunión presencial">Reunión presencial</option>
+              </select>
+            </div>
+          </div>
+        )}
+
+        {/* Campos específicos del grupo de interés */}
         <div className="grid gap-4 rounded-xl border border-amber-200/80 bg-amber-50/30 p-4 md:grid-cols-3">
           {grupoMeta.camposFormularioCaso.map((campo) => (
             <div key={campo.key}>
@@ -424,7 +850,7 @@ export const CasoFormPorGrupo: React.FC<Props> = ({
                 <select
                   value={datosEspecificos[campo.key] ?? ''}
                   onChange={(e) => setDatosEspecificos((p) => ({ ...p, [campo.key]: e.target.value }))}
-                  className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-amber-500 focus:outline-none"
+                  className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800"
                 >
                   <option value="">{campo.placeholder}</option>
                   {campo.options?.map((opt) => (
@@ -439,64 +865,45 @@ export const CasoFormPorGrupo: React.FC<Props> = ({
                   value={datosEspecificos[campo.key] ?? ''}
                   onChange={(e) => setDatosEspecificos((p) => ({ ...p, [campo.key]: e.target.value }))}
                   placeholder={campo.placeholder}
-                  className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-amber-500 focus:outline-none"
+                  className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800"
                 />
               )}
             </div>
           ))}
         </div>
 
-        {/* Campos estándar */}
-        <div className="grid gap-4 md:grid-cols-2">
+        {/* Asunto, Fecha, Área */}
+        <div className="grid gap-4 md:grid-cols-3">
           <div className="md:col-span-2">
             <label className="block text-xs font-semibold text-slate-700">
-              Asunto resumido <span className="text-rose-600">*</span>
+              Título o asunto breve <span className="text-slate-400 font-normal">(opcional si completas la descripción)</span>
             </label>
             <input
               type="text"
               value={asunto}
               onChange={(e) => setAsunto(e.target.value)}
-              placeholder="Ej. Incremento de polvo en vía principal / Condición insegura en plataforma"
-              className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-slate-900 focus:outline-none"
+              placeholder="Ej. Polvo en vía de acceso / Propuesta de capacitación"
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
             />
           </div>
-
           <div>
-            <label className="block text-xs font-semibold text-slate-700">
-              Lugar, frente o comunidad relacionada <span className="text-rose-600">*</span>
-            </label>
-            <input
-              type="text"
-              value={lugarComunidad}
-              onChange={(e) => setLugarComunidad(e.target.value)}
-              placeholder="Ej. Caserío El Tingo / Planta de Procesos / Garita Norte"
-              className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-slate-900 focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700">
-              Fecha del acontecimiento <span className="text-rose-600">*</span>
-            </label>
+            <label className="block text-xs font-semibold text-slate-700">Fecha del hecho</label>
             <input
               type="date"
               value={fechaAcontecimiento}
               onChange={(e) => setFechaAcontecimiento(e.target.value)}
-              className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-slate-900 focus:outline-none"
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
             />
           </div>
-
-          <div className="md:col-span-2">
-            <label className="block text-xs font-semibold text-slate-700">
-              Área involucrada (si se conoce)
-            </label>
+          <div className="md:col-span-3">
+            <label className="block text-xs font-semibold text-slate-700">Área involucrada (si se conoce)</label>
             <select
               value={areaInvolucrada}
               onChange={(e) => setAreaInvolucrada(e.target.value)}
-              className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-slate-900 focus:outline-none"
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
             >
               <option value="No estoy seguro / Derivar a Gestión Social">
-                No estoy seguro / Derivar a Gerencia de Gestión y Desarrollo Social
+                No estoy seguro / Derivar automáticamente según tema ({temaMeta.areaSugerida})
               </option>
               {config.areasCatalogo.map((area) => (
                 <option key={area} value={area}>
@@ -505,104 +912,144 @@ export const CasoFormPorGrupo: React.FC<Props> = ({
               ))}
             </select>
           </div>
-
-          <div className="md:col-span-2">
-            <label className="block text-xs font-semibold text-slate-700">
-              Descripción detallada <span className="text-rose-600">*</span>
-            </label>
-            <textarea
-              rows={4}
-              value={descripcion}
-              onChange={(e) => setDescripcion(e.target.value)}
-              placeholder="Describa qué ocurrió, cuándo, quiénes estuvieron presentes y qué solución o respuesta espera..."
-              className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-slate-900 focus:outline-none"
-            />
-          </div>
         </div>
 
-        {/* Evidencias */}
-        <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+        {/* Descripción del hecho con Voz y Audio */}
+        <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <p className="text-xs font-semibold text-slate-800">Documentos adjuntos, fotografías y evidencias</p>
-              <p className="text-[11px] text-slate-500">
-                Adjunte fotos del lugar, actas, cartas o archivos de respaldo.
+              <p className="text-sm font-bold text-slate-900">{tipoMeta.preguntaTitulo}</p>
+              <p className="text-xs text-slate-600">{tipoMeta.labelDescripcion}</p>
+              <p className="text-[11px] text-slate-400">
+                No incluyas datos privados de otras personas. Si no sabes algún detalle, puedes dejarlo sin responder.
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
-              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100">
-                <ImageIcon className="h-4 w-4 text-amber-600" />
-                Subir fotografía
-                <input
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  className="hidden"
-                  onChange={(e) => handleFileUpload(e, 'fotografia')}
-                />
-              </label>
-              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100">
-                <Upload className="h-4 w-4 text-sky-600" />
-                Adjuntar documento
-                <input
-                  type="file"
-                  multiple
-                  className="hidden"
-                  onChange={(e) => handleFileUpload(e, 'documento')}
-                />
-              </label>
+              <button
+                type="button"
+                onClick={handleToggleDictado}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                  dictando
+                    ? 'border-rose-600 bg-rose-600 text-white animate-pulse'
+                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                {dictando ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5 text-amber-600" />}
+                {dictando ? 'Detener dictado' : 'Dictar por voz'}
+              </button>
+              <button
+                type="button"
+                onClick={handleEscucharIndicaciones}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+              >
+                <Volume2 className="h-3.5 w-3.5 text-sky-600" />
+                Escuchar indicaciones
+              </button>
             </div>
           </div>
 
-          {evidencias.length > 0 && (
-            <div className="mt-3 grid gap-2 sm:grid-cols-2">
-              {evidencias.map((ev, idx) => (
-                <div
-                  key={`${ev.nombreArchivo}-${idx}`}
-                  className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
-                >
-                  <div className="flex items-center gap-2 truncate">
-                    <FileText className="h-4 w-4 shrink-0 text-slate-500" />
-                    <span className="truncate font-medium text-slate-800">{ev.nombreArchivo}</span>
-                    <span className="text-slate-400">({ev.tamanoTexto})</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setEvidencias((p) => p.filter((_, i) => i !== idx))}
-                    className="ml-2 text-rose-600 hover:underline"
-                  >
-                    Quitar
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
+          <textarea
+            rows={4}
+            maxLength={12000}
+            value={descripcion}
+            onChange={(e) => setDescripcion(e.target.value)}
+            placeholder="Tu descripción..."
+            className="w-full rounded-xl border border-slate-300 bg-white p-3 text-sm focus:border-slate-900 focus:outline-none"
+          />
+          <div className="flex flex-wrap items-center justify-between text-[11px] text-slate-500">
+            <span>También puedes usar el micrófono del teclado de tu celular.</span>
+            <span>{descripcion.length.toLocaleString('es-PE')} / 12 000 caracteres</span>
+          </div>
+        </div>
+      </div>
+
+      {/* 5. Explora tu territorio + Mapa interactivo */}
+      <TerritorioMapaPicker value={territorio} onChange={setTerritorio} />
+
+      {/* 6. Evidencias */}
+      <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-5 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-sm font-bold text-slate-800">Documentos adjuntos, fotografías y evidencias</p>
+            <p className="text-xs text-slate-500">
+              Adjunte fotos del lugar, actas, cartas o archivos de respaldo (opcional).
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100">
+              <ImageIcon className="h-4 w-4 text-amber-600" />
+              Subir fotografía
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                className="hidden"
+                onChange={(e) => handleFileUpload(e, 'fotografia')}
+              />
+            </label>
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100">
+              <Upload className="h-4 w-4 text-sky-600" />
+              Adjuntar documento
+              <input
+                type="file"
+                multiple
+                className="hidden"
+                onChange={(e) => handleFileUpload(e, 'documento')}
+              />
+            </label>
+          </div>
         </div>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-            <span>{error}</span>
+        {evidencias.length > 0 && (
+          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            {evidencias.map((ev, idx) => (
+              <div
+                key={`${ev.nombreArchivo}-${idx}`}
+                className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+              >
+                <div className="flex items-center gap-2 truncate">
+                  <FileText className="h-4 w-4 shrink-0 text-slate-500" />
+                  <span className="truncate font-medium text-slate-800">{ev.nombreArchivo}</span>
+                  <span className="text-slate-400">({ev.tamanoTexto})</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEvidencias((p) => p.filter((_, i) => i !== idx))}
+                  className="ml-2 text-rose-600 hover:underline"
+                >
+                  Quitar
+                </button>
+              </div>
+            ))}
           </div>
         )}
+      </div>
 
-        <div className="flex flex-wrap justify-end gap-3 pt-2">
-          {onCancelar && (
-            <button
-              type="button"
-              onClick={onCancelar}
-              className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
-            >
-              Cancelar
-            </button>
-          )}
-          <button
-            type="submit"
-            className="rounded-xl bg-amber-600 px-6 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-amber-700"
-          >
-            Registrar Expediente ({grupoMeta.nombre})
-          </button>
+      {error && (
+        <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{error}</span>
         </div>
+      )}
+
+      <div className="flex flex-wrap justify-end gap-3 pt-2">
+        {onCancelar && (
+          <button
+            type="button"
+            disabled={isSubmitting}
+            onClick={onCancelar}
+            className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            Cancelar
+          </button>
+        )}
+        <button
+          type="submit"
+          disabled={isSubmitting}
+          className="rounded-xl bg-amber-600 px-6 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {isSubmitting ? 'Registrando expediente...' : `Registrar Expediente (${grupoMeta.nombre})`}
+        </button>
       </div>
     </form>
   );

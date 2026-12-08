@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import {
   DEFAULT_CONFIG,
   DEMO_AUDITORIA,
@@ -8,6 +8,28 @@ import {
   DEMO_SOLICITUDES_PERFIL,
   DEMO_USUARIOS,
 } from '../data/seedDemo';
+import { isSupabaseConfigured } from '../lib/supabase';
+import {
+  sbActualizarEtapa1,
+  sbCambiarEstado,
+  sbConsultarAnonimo,
+  sbCrearExpedienteAnonimo,
+  sbCrearExpedienteIdentificado,
+  sbEmitirRespuesta,
+  sbFetchAppData,
+  sbGetSessionUser,
+  sbGuardarPlanAccion,
+  sbMarcarNotificacionLeida,
+  sbRegistrarConformidad,
+  sbRegistrarInvestigacion,
+  sbResolverPerfil,
+  sbSignIn,
+  sbSignOut,
+  sbSignUp,
+  sbSolicitarApelacion,
+  sbSolicitarPerfil,
+  sbTestConnection,
+} from '../services/supabaseService';
 import {
   generarCodigoExpediente,
   generarCredencialAnonima,
@@ -45,6 +67,8 @@ interface PersistedState {
 }
 
 const STORAGE_KEY = 'cc_comunidad_conectada_v1';
+export const ADMIN_EMAIL = 'admin@cerrocorona.pe';
+export const ADMIN_PASSWORD = 'SOCIOLOGIA_2026';
 
 function loadInitialState(): PersistedState {
   try {
@@ -56,7 +80,7 @@ function loadInitialState(): PersistedState {
       }
     }
   } catch {
-    // Fallback to seed data
+    // Fallback
   }
   return {
     usuarios: DEMO_USUARIOS,
@@ -86,9 +110,13 @@ export interface CrearExpedienteInput {
 
 interface AppContextValue extends PersistedState {
   currentUser: Usuario | null;
-  login: (identificador: string, password: string) => { ok: boolean; error?: string };
-  loginByUserId: (userId: string) => void;
-  logout: () => void;
+  supabaseOnline: boolean;
+  liveSession: boolean;
+  cargandoSync: boolean;
+  refrescarDesdeSupabase: () => Promise<void>;
+  login: (identificador: string, password: string) => Promise<{ ok: boolean; error?: string; info?: string }>;
+  loginDemoUser: (userId: string) => void;
+  logout: () => Promise<void>;
   registerUsuario: (input: {
     nombres: string;
     apellidos: string;
@@ -97,19 +125,19 @@ interface AppContextValue extends PersistedState {
     password: string;
     grupoInicial?: GrupoInteresCodigo;
     datosAcreditacion?: Record<string, string>;
-  }) => { ok: boolean; error?: string; userId?: string };
+  }) => Promise<{ ok: boolean; error?: string; info?: string; userId?: string }>;
   solicitarPerfil: (
     usuarioId: string,
     grupoCodigo: GrupoInteresCodigo,
     datosAcreditacion: Record<string, string>
-  ) => { ok: boolean; error?: string };
+  ) => Promise<{ ok: boolean; error?: string }>;
   resolverPerfil: (perfilId: string, nuevoEstado: EstadoPerfil, comentario: string) => void;
-  crearExpediente: (input: CrearExpedienteInput) => {
+  crearExpediente: (input: CrearExpedienteInput) => Promise<{
     ok: boolean;
     error?: string;
     expediente?: Expediente;
-  };
-  consultarAnonimo: (codigo: string, credencial: string) => Expediente | null;
+  }>;
+  consultarAnonimo: (codigo: string, credencial: string) => Promise<Expediente | null>;
   actualizarEtapa1: (
     expedienteId: string,
     payload: {
@@ -194,41 +222,195 @@ function uid(prefix: string): string {
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [state, setState] = useState<PersistedState>(loadInitialState);
+  const [supabaseOnline, setSupabaseOnline] = useState(false);
+  const [liveSession, setLiveSession] = useState(false);
+  const [liveUser, setLiveUser] = useState<Usuario | null>(null);
+  const [cargandoSync, setCargandoSync] = useState(false);
+  const creatingExpRef = useRef(false);
+
+  const cargarDesdeSupabase = async (usuario: Usuario) => {
+    setCargandoSync(true);
+    try {
+      const data = await sbFetchAppData(usuario.rol === 'ADMINISTRADOR', usuario.id);
+      if (data) {
+        setLiveUser(usuario);
+        setLiveSession(true);
+        setState((prev) => ({
+          ...prev,
+          usuarios: data.usuarios.length > 0 ? data.usuarios : [usuario],
+          perfiles: data.perfiles,
+          expedientes: data.expedientes,
+          notificaciones: data.notificaciones,
+          auditoria: data.auditoria,
+          currentUserId: usuario.id,
+        }));
+      }
+    } finally {
+      setCargandoSync(false);
+    }
+  };
 
   useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    (async () => {
+      const ok = await sbTestConnection();
+      setSupabaseOnline(ok);
+      if (ok) {
+        const sessionUser = await sbGetSessionUser();
+        if (sessionUser) {
+          await cargarDesdeSupabase(sessionUser);
+        }
+      }
+    })();
+  }, []);
+
+  useEffect(() => {
+    if (liveSession) return; // No sobreescribir demo local con datos de sesión en vivo
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
       // Ignore storage quota errors
     }
-  }, [state]);
+  }, [state, liveSession]);
 
-  const currentUser = state.usuarios.find((u) => u.id === state.currentUserId) ?? null;
+  const currentUser = liveSession
+    ? liveUser
+    : state.usuarios.find((u) => u.id === state.currentUserId) ?? null;
 
-  const login: AppContextValue['login'] = (identificador, password) => {
+  const refrescarDesdeSupabase = async () => {
+    if (liveSession && liveUser) {
+      await cargarDesdeSupabase(liveUser);
+    }
+  };
+
+  const login: AppContextValue['login'] = async (identificador, password) => {
     const clean = identificador.trim().toLowerCase();
+
+    // Validación estricta de contraseña del Administrador Único
+    if (clean === ADMIN_EMAIL && password !== ADMIN_PASSWORD) {
+      return { ok: false, error: 'Contraseña de administrador incorrecta.' };
+    }
+
+    if (supabaseOnline) {
+      const res = await sbSignIn(identificador, password);
+      if (res.ok && res.usuario) {
+        if (res.usuario.rol === 'ADMINISTRADOR' && password !== ADMIN_PASSWORD) {
+          await sbSignOut();
+          return { ok: false, error: 'Contraseña de administrador incorrecta.' };
+        }
+        await cargarDesdeSupabase(res.usuario);
+        return { ok: true };
+      }
+
+      // Primer ingreso del Administrador en Supabase con la contraseña oficial SOCIOLOGIA_2026
+      if (clean === ADMIN_EMAIL && password === ADMIN_PASSWORD) {
+        const boot = await sbSignUp({
+          nombres: 'Gestión Social',
+          apellidos: 'Cerro Corona',
+          correo: ADMIN_EMAIL,
+          password: ADMIN_PASSWORD,
+        });
+        if (boot.ok) {
+          if (boot.needsEmailConfirm) {
+            return {
+              ok: false,
+              info: 'Cuenta de Administrador creada en Supabase. Confirma el usuario admin@cerrocorona.pe en Supabase → Authentication → Users (o desactiva "Confirm email" en Providers → Email) e inicia sesión nuevamente.',
+            };
+          }
+          const retry = await sbSignIn(ADMIN_EMAIL, ADMIN_PASSWORD);
+          if (retry.ok && retry.usuario) {
+            await cargarDesdeSupabase(retry.usuario);
+            return { ok: true };
+          }
+          return { ok: false, error: retry.error };
+        }
+        return {
+          ok: false,
+          error:
+            boot.error ??
+            'No se pudo crear o iniciar la cuenta de Administrador en Supabase. Verifica Authentication → Providers → Email (Confirm email = OFF) o créala en Authentication → Users con clave SOCIOLOGIA_2026.',
+        };
+      }
+
+      return { ok: false, error: res.error ?? 'No se pudo iniciar sesión en Supabase.' };
+    }
+
+    // Fallback demo local
     const user = state.usuarios.find(
       (u) => u.correo?.toLowerCase() === clean || u.celular === identificador.trim()
     );
     if (!user) return { ok: false, error: 'No se encontró una cuenta con ese correo o celular.' };
     if (user.passwordHash !== password) return { ok: false, error: 'Contraseña incorrecta.' };
     if (!user.activo) return { ok: false, error: 'Esta cuenta se encuentra deshabilitada.' };
+    setLiveSession(false);
+    setLiveUser(null);
     setState((prev) => ({ ...prev, currentUserId: user.id }));
     return { ok: true };
   };
 
-  const loginByUserId: AppContextValue['loginByUserId'] = (userId) => {
-    setState((prev) => ({ ...prev, currentUserId: userId }));
+  const loginDemoUser: AppContextValue['loginDemoUser'] = (userId) => {
+    // Seguridad: nunca permitir acceso rápido al administrador sin contraseña
+    const target = DEMO_USUARIOS.find((u) => u.id === userId);
+    if (!target || target.rol === 'ADMINISTRADOR') return;
+    setLiveSession(false);
+    setLiveUser(null);
+    setState({
+      usuarios: DEMO_USUARIOS,
+      perfiles: DEMO_PERFILES,
+      solicitudesPerfil: DEMO_SOLICITUDES_PERFIL,
+      expedientes: DEMO_EXPEDIENTES,
+      notificaciones: DEMO_NOTIFICACIONES,
+      auditoria: DEMO_AUDITORIA,
+      config: DEFAULT_CONFIG,
+      currentUserId: userId,
+    });
   };
 
-  const logout = () => setState((prev) => ({ ...prev, currentUserId: null }));
+  const logout: AppContextValue['logout'] = async () => {
+    if (liveSession) {
+      await sbSignOut();
+      setLiveSession(false);
+      setLiveUser(null);
+      setState(loadInitialState());
+      return;
+    }
+    setState((prev) => ({ ...prev, currentUserId: null }));
+  };
 
-  const registerUsuario: AppContextValue['registerUsuario'] = (input) => {
+  const registerUsuario: AppContextValue['registerUsuario'] = async (input) => {
     const correoClean = input.correo?.trim().toLowerCase() || undefined;
     const celularClean = input.celular?.trim() || undefined;
     if (!correoClean && !celularClean) {
       return { ok: false, error: 'Debe ingresar correo electrónico o número de celular.' };
     }
+    if (correoClean === ADMIN_EMAIL) {
+      return { ok: false, error: 'Ese correo está reservado para la cuenta única de Administrador.' };
+    }
+
+    if (supabaseOnline) {
+      const res = await sbSignUp({
+        nombres: input.nombres,
+        apellidos: input.apellidos,
+        correo: correoClean,
+        celular: celularClean,
+        password: input.password,
+        grupoInicial: input.grupoInicial,
+        datosAcreditacion: input.datosAcreditacion,
+      });
+      if (!res.ok) return { ok: false, error: res.error };
+
+      if (res.needsEmailConfirm) {
+        return {
+          ok: true,
+          info: '¡Usuario guardado en Supabase! Revisa tu correo para confirmar la cuenta (o desactiva "Confirm email" en Supabase Auth para ingresar directo). Ya puedes ver el registro en la tabla usuarios.',
+        };
+      }
+      if (res.usuario) {
+        await cargarDesdeSupabase(res.usuario);
+        return { ok: true, userId: res.usuario.id };
+      }
+    }
+
     const duplicate = state.usuarios.find(
       (u) => (correoClean && u.correo?.toLowerCase() === correoClean) || (celularClean && u.celular === celularClean)
     );
@@ -240,7 +422,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const newUserId = uid('usr');
     const newUser: Usuario = {
       id: newUserId,
-      rol: 'USUARIO', // Regla 1: Nunca se crea un segundo administrador
+      rol: 'USUARIO',
       nombres: input.nombres.trim(),
       apellidos: input.apellidos.trim(),
       correo: correoClean,
@@ -251,58 +433,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       fechaRegistro: now,
     };
 
-    const newPerfiles: PerfilUsuario[] = [];
-    const newNotifs: NotificacionItem[] = [
-      {
-        id: uid('not'),
-        usuarioId: newUserId,
-        evento: 'Confirmación de registro',
-        canal: correoClean ? 'correo' : 'sms',
-        mensaje: `Bienvenido(a) ${newUser.nombres}. Su cuenta fue creada y verificada correctamente.`,
-        leida: false,
-        fechaEnvio: now,
-      },
-    ];
-
-    if (input.grupoInicial) {
-      newPerfiles.push({
-        id: uid('perf'),
-        usuarioId: newUserId,
-        grupoCodigo: input.grupoInicial,
-        estado: 'Pendiente de aprobación',
-        datosAcreditacion: input.datosAcreditacion ?? {},
-        fechaSolicitud: now,
-      });
-    }
-
-    const audit: AuditoriaItem = {
-      id: uid('aud'),
-      modulo: 'Usuarios',
-      accion: 'Registro de nuevo usuario',
-      entidad: 'usuarios',
-      entidadId: newUserId,
-      actor: `${newUser.nombres} ${newUser.apellidos}`,
-      detalle: `Registro vía ${correoClean ? 'correo' : 'celular'}${input.grupoInicial ? ` con solicitud de perfil ${input.grupoInicial}` : ''}.`,
-      fechaAccion: now,
-    };
+    const newPerfiles: PerfilUsuario[] = input.grupoInicial
+      ? [
+          {
+            id: uid('perf'),
+            usuarioId: newUserId,
+            grupoCodigo: input.grupoInicial,
+            estado: 'Pendiente de aprobación',
+            datosAcreditacion: input.datosAcreditacion ?? {},
+            fechaSolicitud: now,
+          },
+        ]
+      : [];
 
     setState((prev) => ({
       ...prev,
       usuarios: [...prev.usuarios, newUser],
       perfiles: [...prev.perfiles, ...newPerfiles],
-      notificaciones: [newNotifs[0], ...prev.notificaciones],
-      auditoria: [audit, ...prev.auditoria],
       currentUserId: newUserId,
     }));
 
     return { ok: true, userId: newUserId };
   };
 
-  const solicitarPerfil: AppContextValue['solicitarPerfil'] = (usuarioId, grupoCodigo, datosAcreditacion) => {
+  const solicitarPerfil: AppContextValue['solicitarPerfil'] = async (
+    usuarioId,
+    grupoCodigo,
+    datosAcreditacion
+  ) => {
     const existing = state.perfiles.find((p) => p.usuarioId === usuarioId && p.grupoCodigo === grupoCodigo);
     if (existing && existing.estado !== 'Rechazado') {
       return { ok: false, error: `Ya tiene una solicitud o perfil en estado "${existing.estado}" para este grupo.` };
     }
+
+    if (liveSession) {
+      const res = await sbSolicitarPerfil(usuarioId, grupoCodigo, datosAcreditacion);
+      if (!res.ok) return res;
+      if (liveUser) await cargarDesdeSupabase(liveUser);
+      return { ok: true };
+    }
+
     const now = new Date().toISOString();
     const perfil: PerfilUsuario = {
       id: existing ? existing.id : uid('perf'),
@@ -318,19 +488,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       perfiles: existing
         ? prev.perfiles.map((p) => (p.id === existing.id ? perfil : p))
         : [perfil, ...prev.perfiles],
-      auditoria: [
-        {
-          id: uid('aud'),
-          modulo: 'Perfiles',
-          accion: 'Solicitud de perfil de grupo de interés',
-          entidad: 'perfiles_usuario',
-          entidadId: perfil.id,
-          actor: currentUser ? `${currentUser.nombres} ${currentUser.apellidos}` : 'Usuario',
-          detalle: `Solicitud de perfil ${grupoCodigo}`,
-          fechaAccion: now,
-        },
-        ...prev.auditoria,
-      ],
     }));
     return { ok: true };
   };
@@ -339,6 +496,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const target = state.perfiles.find((p) => p.id === perfilId);
     if (!target) return;
     const now = new Date().toISOString();
+
+    if (liveSession) {
+      void sbResolverPerfil(
+        perfilId,
+        target.usuarioId,
+        target.grupoCodigo,
+        target.estado,
+        nuevoEstado,
+        comentario
+      ).then(() => refrescarDesdeSupabase());
+    }
 
     const hist: SolicitudAprobacionPerfil = {
       id: uid('sol-p'),
@@ -350,27 +518,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       fechaEvento: now,
     };
 
-    const notif: NotificacionItem = {
-      id: uid('not'),
-      usuarioId: target.usuarioId,
-      evento: `Perfil ${nuevoEstado}`,
-      canal: 'plataforma',
-      mensaje: `Su solicitud de perfil (${target.grupoCodigo}) cambió a estado: ${nuevoEstado}. ${comentario ? `Obs.: ${comentario}` : ''}`,
-      leida: false,
-      fechaEnvio: now,
-    };
-
-    const audit: AuditoriaItem = {
-      id: uid('aud'),
-      modulo: 'Perfiles',
-      accion: `Cambio de estado de perfil a ${nuevoEstado}`,
-      entidad: 'perfiles_usuario',
-      entidadId: perfilId,
-      actor: 'Administrador Cerro Corona',
-      detalle: `${target.grupoCodigo}: ${target.estado} -> ${nuevoEstado}. ${comentario}`,
-      fechaAccion: now,
-    };
-
     setState((prev) => ({
       ...prev,
       perfiles: prev.perfiles.map((p) =>
@@ -379,127 +526,155 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           : p
       ),
       solicitudesPerfil: [hist, ...prev.solicitudesPerfil],
-      notificaciones: [notif, ...prev.notificaciones],
-      auditoria: [audit, ...prev.auditoria],
     }));
   };
 
-  const crearExpediente: AppContextValue['crearExpediente'] = (input) => {
-    let perfilId: string | undefined;
-    let nombrePublico = 'Usuario Anónimo';
-
-    if (input.modalidad === 'identificada') {
-      if (!currentUser) {
-        return { ok: false, error: 'Debe iniciar sesión para presentar un caso identificado.' };
-      }
-      const approvedProfile = state.perfiles.find(
-        (p) =>
-          p.usuarioId === currentUser.id &&
-          p.grupoCodigo === input.grupoCodigo &&
-          p.estado === 'Aprobado'
-      );
-      if (!approvedProfile) {
-        return {
-          ok: false,
-          error:
-            'Su perfil para este grupo de interés aún no está Aprobado por el administrador. Puede esperar la aprobación o usar la modalidad Anónima.',
-        };
-      }
-      perfilId = approvedProfile.id;
-      nombrePublico = `${currentUser.nombres} ${currentUser.apellidos}`;
+  const crearExpediente: AppContextValue['crearExpediente'] = async (input) => {
+    if (creatingExpRef.current) {
+      return { ok: false, error: 'El expediente ya se está registrando, espere un momento.' };
     }
+    creatingExpRef.current = true;
+    try {
+      let perfilId: string | undefined;
+      let nombrePublico = 'Usuario Anónimo';
 
-    const now = new Date().toISOString();
-    const existingCodes = new Set(state.expedientes.map((e) => e.codigoExpediente));
-    const codigoExpediente = generarCodigoExpediente(existingCodes);
-    const credencialAnonima = input.modalidad === 'anonima' ? generarCredencialAnonima() : undefined;
-    const expId = uid('exp');
+      if (input.modalidad === 'identificada') {
+        if (!currentUser) {
+          return { ok: false, error: 'Debe iniciar sesión para presentar un caso identificado.' };
+        }
+        const approvedProfile = state.perfiles.find(
+          (p) =>
+            p.usuarioId === currentUser.id &&
+            p.grupoCodigo === input.grupoCodigo &&
+            p.estado === 'Aprobado'
+        );
+        if (!approvedProfile) {
+          return {
+            ok: false,
+            error:
+              'Su perfil para este grupo de interés aún no está Aprobado por el administrador. Puede esperar la aprobación o usar la modalidad Anónima.',
+          };
+        }
+        perfilId = approvedProfile.id;
+        nombrePublico = `${currentUser.nombres} ${currentUser.apellidos}`;
+      }
 
-    const evidencias: EvidenciaAdjunta[] = (input.evidencias ?? []).map((ev) => ({
-      id: uid('ev'),
-      expedienteId: expId,
-      tipo: ev.tipo,
-      nombreArchivo: ev.nombreArchivo,
-      tamanoTexto: ev.tamanoTexto,
-      previewUrl: ev.previewUrl,
-      origen: 'usuario',
-      fechaCarga: now,
-    }));
+      const now = new Date().toISOString();
+      const existingCodes = new Set(state.expedientes.map((e) => e.codigoExpediente));
+      let codigoExpediente = generarCodigoExpediente(existingCodes);
+      let credencialAnonima = input.modalidad === 'anonima' ? generarCredencialAnonima() : undefined;
+      let expId = uid('exp');
 
-    const nuevo: Expediente = {
-      id: expId,
-      codigoExpediente,
-      credencialAnonima,
-      modalidad: input.modalidad,
-      usuarioId: input.modalidad === 'identificada' ? currentUser?.id : undefined,
-      perfilUsuarioId: perfilId,
-      solicitanteNombrePublico: nombrePublico,
-      grupoCodigo: input.grupoCodigo,
-      tipoCaso: input.tipoCaso,
-      asunto: input.asunto.trim(),
-      descripcion: input.descripcion.trim(),
-      lugarComunidad: input.lugarComunidad.trim(),
-      areaInvolucrada: input.areaInvolucrada || 'Gerencia de Gestión y Desarrollo Social',
-      fechaAcontecimiento: input.fechaAcontecimiento,
-      datosEspecificosGrupo: input.datosEspecificosGrupo,
-      contactoOpcionalAnonimo: input.contactoOpcionalAnonimo,
-      fichaCodigo: 'SSYMA-P03.11-F04',
-      etapaActual: 1,
-      estado: 'RECIBIDO',
-      fechaRegistro: now,
-      fechaLimiteEtapa1: sumarHoras(now, state.config.plazoEtapa1Horas, state.config.tipoCalculoPlazo),
-      conformidadReclamante: 'Pendiente',
-      evidencias,
-      respuestas: [],
-      historialEstados: [
-        {
-          id: uid('hist'),
-          estadoNuevo: 'RECIBIDO',
-          comentario:
-            input.modalidad === 'anonima'
-              ? 'Caso presentado bajo modalidad anónima segura.'
-              : `Caso presentado por ${nombrePublico} (${input.grupoCodigo}).`,
-          actor: nombrePublico,
-          fechaCambio: now,
-        },
-      ],
-      ampliacionesPlazo: [],
-    };
+      if (input.modalidad === 'anonima' && supabaseOnline) {
+        const sbAnon = await sbCrearExpedienteAnonimo({
+          grupoCodigo: input.grupoCodigo,
+          tipoCaso: input.tipoCaso,
+          asunto: input.asunto.trim(),
+          descripcion: input.descripcion.trim(),
+          lugarComunidad: input.lugarComunidad.trim(),
+          areaNombre: input.areaInvolucrada || 'Gerencia de Gestión y Desarrollo Social',
+          fechaAcontecimiento: input.fechaAcontecimiento,
+          datosEspecificos: input.datosEspecificosGrupo,
+          contactoOpcional: input.contactoOpcionalAnonimo,
+        });
+        if (sbAnon) {
+          expId = sbAnon.id;
+          codigoExpediente = sbAnon.codigoExpediente;
+          credencialAnonima = sbAnon.credencialPrivada;
+        }
+      } else if (input.modalidad === 'identificada' && liveSession && currentUser && perfilId) {
+        const sbIdent = await sbCrearExpedienteIdentificado({
+          usuarioId: currentUser.id,
+          perfilUsuarioId: perfilId,
+          codigoExpediente,
+          grupoCodigo: input.grupoCodigo,
+          tipoCaso: input.tipoCaso,
+          asunto: input.asunto.trim(),
+          descripcion: input.descripcion.trim(),
+          lugarComunidad: input.lugarComunidad.trim(),
+          areaInvolucrada: input.areaInvolucrada || 'Gerencia de Gestión y Desarrollo Social',
+          fechaAcontecimiento: input.fechaAcontecimiento,
+          datosEspecificos: input.datosEspecificosGrupo,
+        });
+        if (!sbIdent.ok) {
+          return { ok: false, error: sbIdent.error ?? 'Error guardando en Supabase.' };
+        }
+        if (sbIdent.id) expId = sbIdent.id;
+      }
 
-    const notif: NotificacionItem = {
-      id: uid('not'),
-      expedienteId: expId,
-      codigoExpediente,
-      usuarioId: nuevo.usuarioId,
-      evento: 'Recepción de caso',
-      canal: 'plataforma',
-      mensaje: `Expediente ${codigoExpediente} registrado correctamente. Plazo Etapa 1: 48 horas.`,
-      leida: false,
-      fechaEnvio: now,
-    };
+      const evidencias: EvidenciaAdjunta[] = (input.evidencias ?? []).map((ev) => ({
+        id: uid('ev'),
+        expedienteId: expId,
+        tipo: ev.tipo,
+        nombreArchivo: ev.nombreArchivo,
+        tamanoTexto: ev.tamanoTexto,
+        previewUrl: ev.previewUrl,
+        origen: 'usuario',
+        fechaCarga: now,
+      }));
 
-    const audit: AuditoriaItem = {
-      id: uid('aud'),
-      modulo: 'Expedientes',
-      accion: `Nuevo expediente ${input.tipoCaso}`,
-      entidad: 'expedientes',
-      entidadId: codigoExpediente,
-      actor: nombrePublico,
-      detalle: `Grupo: ${input.grupoCodigo} | Modalidad: ${input.modalidad}`,
-      fechaAccion: now,
-    };
+      const nuevo: Expediente = {
+        id: expId,
+        codigoExpediente,
+        credencialAnonima,
+        modalidad: input.modalidad,
+        usuarioId: input.modalidad === 'identificada' ? currentUser?.id : undefined,
+        perfilUsuarioId: perfilId,
+        solicitanteNombrePublico: nombrePublico,
+        grupoCodigo: input.grupoCodigo,
+        tipoCaso: input.tipoCaso,
+        asunto: input.asunto.trim(),
+        descripcion: input.descripcion.trim(),
+        lugarComunidad: input.lugarComunidad.trim(),
+        areaInvolucrada: input.areaInvolucrada || 'Gerencia de Gestión y Desarrollo Social',
+        fechaAcontecimiento: input.fechaAcontecimiento,
+        datosEspecificosGrupo: input.datosEspecificosGrupo,
+        contactoOpcionalAnonimo: input.contactoOpcionalAnonimo,
+        fichaCodigo: 'SSYMA-P03.11-F04',
+        etapaActual: 1,
+        estado: 'RECIBIDO',
+        fechaRegistro: now,
+        fechaLimiteEtapa1: sumarHoras(now, state.config.plazoEtapa1Horas, state.config.tipoCalculoPlazo),
+        conformidadReclamante: 'Pendiente',
+        evidencias,
+        respuestas: [],
+        historialEstados: [
+          {
+            id: uid('hist'),
+            estadoNuevo: 'RECIBIDO',
+            comentario:
+              input.modalidad === 'anonima'
+                ? 'Caso presentado bajo modalidad anónima segura.'
+                : `Caso presentado por ${nombrePublico} (${input.grupoCodigo}).`,
+            actor: nombrePublico,
+            fechaCambio: now,
+          },
+        ],
+        ampliacionesPlazo: [],
+      };
 
-    setState((prev) => ({
-      ...prev,
-      expedientes: [nuevo, ...prev.expedientes],
-      notificaciones: [notif, ...prev.notificaciones],
-      auditoria: [audit, ...prev.auditoria],
-    }));
+      setState((prev) => {
+        const exists = prev.expedientes.some(
+          (e) => e.id === nuevo.id || e.codigoExpediente === nuevo.codigoExpediente
+        );
+        if (exists) return prev;
+        return {
+          ...prev,
+          expedientes: [nuevo, ...prev.expedientes],
+        };
+      });
 
-    return { ok: true, expediente: nuevo };
+      return { ok: true, expediente: nuevo };
+    } finally {
+      creatingExpRef.current = false;
+    }
   };
 
-  const consultarAnonimo: AppContextValue['consultarAnonimo'] = (codigo, credencial) => {
+  const consultarAnonimo: AppContextValue['consultarAnonimo'] = async (codigo, credencial) => {
+    if (supabaseOnline) {
+      const sbFound = await sbConsultarAnonimo(codigo, credencial);
+      if (sbFound) return sbFound;
+    }
     const codeClean = codigo.trim().toUpperCase();
     const credClean = credencial.trim().toUpperCase();
     return (
@@ -514,81 +689,58 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const actualizarEtapa1: AppContextValue['actualizarEtapa1'] = (expedienteId, payload) => {
     const now = new Date().toISOString();
-    setState((prev) => {
-      const target = prev.expedientes.find((e) => e.id === expedienteId);
-      if (!target) return prev;
-      const nuevoEstado: EstadoExpedienteCodigo = 'REGISTRADO';
-      const respuestas = [...target.respuestas];
-      if (payload.enviarAcuse) {
-        respuestas.push({
-          id: uid('resp'),
-          etapa: 1,
-          asunto: `Acuse de recibo - Expediente ${target.codigoExpediente}`,
-          contenido: payload.esQuejaOReclamo
-            ? `Su caso fue verificado por la Gerencia de Gestión y Desarrollo Social, registrado en la matriz SSYMA-P03.11-F04 y derivado al área: ${payload.areaInvolucrada}.`
-            : `Su comunicación fue derivada conforme al lineamiento de comunicaciones externas al área: ${payload.areaInvolucrada}.`,
-          revisionLegalAplicada: false,
-          constanciaRecepcionCodigo: `ACU-${Date.now().toString().slice(-6)}`,
-          fechaEmision: now,
-        });
-      }
+    const target = state.expedientes.find((e) => e.id === expedienteId);
+    if (!target) return;
+    const fechaLimiteEtapa2 = sumarHoras(now, state.config.plazoEtapa2Horas, state.config.tipoCalculoPlazo);
 
-      return {
-        ...prev,
-        expedientes: prev.expedientes.map((e) =>
-          e.id === expedienteId
-            ? {
-                ...e,
-                tipoCaso: payload.tipoCaso,
-                areaInvolucrada: payload.areaInvolucrada,
-                responsableAsignado: payload.responsableAsignado,
-                etapaActual: 2,
-                estado: nuevoEstado,
-                fechaLimiteEtapa2: sumarHoras(now, prev.config.plazoEtapa2Horas, prev.config.tipoCalculoPlazo),
-                respuestas,
-                historialEstados: [
-                  ...e.historialEstados,
-                  {
-                    id: uid('hist'),
-                    estadoAnterior: e.estado,
-                    estadoNuevo: nuevoEstado,
-                    comentario: payload.comentario || `Etapa 1 completada. Derivado a ${payload.areaInvolucrada}.`,
-                    actor: 'Administrador Cerro Corona',
-                    fechaCambio: now,
-                  },
-                ],
-              }
-            : e
-        ),
-        notificaciones: [
-          {
-            id: uid('not'),
-            expedienteId,
-            codigoExpediente: target.codigoExpediente,
-            usuarioId: target.usuarioId,
-            evento: 'Cambio de estado',
-            canal: 'plataforma',
-            mensaje: `Su expediente ${target.codigoExpediente} pasó a etapa de Investigación y Plan de Acción (${payload.areaInvolucrada}).`,
-            leida: false,
-            fechaEnvio: now,
-          },
-          ...prev.notificaciones,
-        ],
-        auditoria: [
-          {
-            id: uid('aud'),
-            modulo: 'Asignaciones',
-            accion: 'Cierre de Etapa 1 y derivación a área',
-            entidad: 'expedientes',
-            entidadId: target.codigoExpediente,
-            actor: 'Administrador Cerro Corona',
-            detalle: `Área: ${payload.areaInvolucrada} | Responsable: ${payload.responsableAsignado}`,
-            fechaAccion: now,
-          },
-          ...prev.auditoria,
-        ],
-      };
-    });
+    if (liveSession) {
+      void sbActualizarEtapa1(expedienteId, target.codigoExpediente, target.usuarioId, {
+        ...payload,
+        fechaLimiteEtapa2,
+      });
+    }
+
+    setState((prev) => ({
+      ...prev,
+      expedientes: prev.expedientes.map((e) =>
+        e.id === expedienteId
+          ? {
+              ...e,
+              tipoCaso: payload.tipoCaso,
+              areaInvolucrada: payload.areaInvolucrada,
+              responsableAsignado: payload.responsableAsignado,
+              etapaActual: 2,
+              estado: 'REGISTRADO',
+              fechaLimiteEtapa2,
+              respuestas: payload.enviarAcuse
+                ? [
+                    ...e.respuestas,
+                    {
+                      id: uid('resp'),
+                      etapa: 1,
+                      asunto: `Acuse de recibo - Expediente ${target.codigoExpediente}`,
+                      contenido: `Caso derivado al área: ${payload.areaInvolucrada}.`,
+                      revisionLegalAplicada: false,
+                      constanciaRecepcionCodigo: `ACU-${Date.now().toString().slice(-6)}`,
+                      fechaEmision: now,
+                    },
+                  ]
+                : e.respuestas,
+              historialEstados: [
+                ...e.historialEstados,
+                {
+                  id: uid('hist'),
+                  estadoAnterior: e.estado,
+                  estadoNuevo: 'REGISTRADO',
+                  comentario: payload.comentario || `Etapa 1 completada. Derivado a ${payload.areaInvolucrada}.`,
+                  actor: 'Administrador Cerro Corona',
+                  fechaCambio: now,
+                },
+              ],
+            }
+          : e
+      ),
+    }));
   };
 
   const registrarInvestigacionYCriticidad: AppContextValue['registrarInvestigacionYCriticidad'] = (
@@ -596,126 +748,87 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     payload
   ) => {
     const now = new Date().toISOString();
-    setState((prev) => {
-      const target = prev.expedientes.find((e) => e.id === expedienteId);
-      if (!target) return prev;
-      const plazoDias = obtenerPlazoDiasPorCriticidad(payload.criticidad, prev.config);
-      const fechaLimiteResolucion = sumarDias(now, plazoDias, prev.config.tipoCalculoPlazo);
-      const nuevoEstado: EstadoExpedienteCodigo = 'EN_INVESTIGACION';
+    const plazoDias = obtenerPlazoDiasPorCriticidad(payload.criticidad, state.config);
+    const fechaLimiteResolucion = sumarDias(now, plazoDias, state.config.tipoCalculoPlazo);
 
-      return {
-        ...prev,
-        expedientes: prev.expedientes.map((e) =>
-          e.id === expedienteId
-            ? {
-                ...e,
-                etapaActual: 2,
-                estado: nuevoEstado,
-                criticidad: payload.criticidad,
-                fechaAsignacionCriticidad: now,
-                fechaLimiteResolucion,
-                investigacion: {
-                  evaluacionConjunta: payload.evaluacionConjunta,
-                  hallazgos: payload.hallazgos,
-                  esQuejaOReclamo: true,
-                  reunionCoordinada: payload.reunionCoordinada,
-                  fechaRegistro: now,
+    if (liveSession) {
+      void sbRegistrarInvestigacion(expedienteId, {
+        ...payload,
+        fechaLimiteResolucion,
+      });
+    }
+
+    setState((prev) => ({
+      ...prev,
+      expedientes: prev.expedientes.map((e) =>
+        e.id === expedienteId
+          ? {
+              ...e,
+              etapaActual: 2,
+              estado: 'EN_INVESTIGACION',
+              criticidad: payload.criticidad,
+              fechaAsignacionCriticidad: now,
+              fechaLimiteResolucion,
+              investigacion: {
+                evaluacionConjunta: payload.evaluacionConjunta,
+                hallazgos: payload.hallazgos,
+                esQuejaOReclamo: true,
+                reunionCoordinada: payload.reunionCoordinada,
+                fechaRegistro: now,
+              },
+              historialEstados: [
+                ...e.historialEstados,
+                {
+                  id: uid('hist'),
+                  estadoAnterior: e.estado,
+                  estadoNuevo: 'EN_INVESTIGACION',
+                  comentario: `Criticidad ${payload.criticidad} asignada (${plazoDias} días).`,
+                  actor: 'Administrador Cerro Corona',
+                  fechaCambio: now,
                 },
-                historialEstados: [
-                  ...e.historialEstados,
-                  {
-                    id: uid('hist'),
-                    estadoAnterior: e.estado,
-                    estadoNuevo: nuevoEstado,
-                    comentario: `Criticidad ${payload.criticidad} asignada (${plazoDias} días ${prev.config.tipoCalculoPlazo}).`,
-                    actor: 'Administrador Cerro Corona',
-                    fechaCambio: now,
-                  },
-                ],
-              }
-            : e
-        ),
-        auditoria: [
-          {
-            id: uid('aud'),
-            modulo: 'Investigación',
-            accion: `Asignación de criticidad ${payload.criticidad}`,
-            entidad: 'expedientes',
-            entidadId: target.codigoExpediente,
-            actor: 'Administrador Cerro Corona',
-            detalle: `Plazo máximo: ${plazoDias} días (${prev.config.tipoCalculoPlazo})`,
-            fechaAccion: now,
-          },
-          ...prev.auditoria,
-        ],
-      };
-    });
+              ],
+            }
+          : e
+      ),
+    }));
   };
 
   const guardarPlanAccion: AppContextValue['guardarPlanAccion'] = (expedienteId, payload) => {
     const now = new Date().toISOString();
-    setState((prev) => {
-      const target = prev.expedientes.find((e) => e.id === expedienteId);
-      if (!target) return prev;
-      const nuevoEstado: EstadoExpedienteCodigo = 'EN_EJECUCION';
-      return {
-        ...prev,
-        expedientes: prev.expedientes.map((e) =>
-          e.id === expedienteId
-            ? {
-                ...e,
-                etapaActual: 3,
-                estado: nuevoEstado,
-                planAccion: {
-                  id: e.planAccion?.id ?? uid('pa'),
-                  resumen: payload.resumen,
-                  propuestaSolucion: payload.propuestaSolucion,
-                  actividades: payload.actividades,
-                  fechaCreacion: e.planAccion?.fechaCreacion ?? now,
+    if (liveSession) {
+      void sbGuardarPlanAccion(expedienteId, payload);
+    }
+
+    setState((prev) => ({
+      ...prev,
+      expedientes: prev.expedientes.map((e) =>
+        e.id === expedienteId
+          ? {
+              ...e,
+              etapaActual: 3,
+              estado: 'EN_EJECUCION',
+              planAccion: {
+                id: e.planAccion?.id ?? uid('pa'),
+                resumen: payload.resumen,
+                propuestaSolucion: payload.propuestaSolucion,
+                actividades: payload.actividades,
+                fechaCreacion: e.planAccion?.fechaCreacion ?? now,
+              },
+              historialEstados: [
+                ...e.historialEstados,
+                {
+                  id: uid('hist'),
+                  estadoAnterior: e.estado,
+                  estadoNuevo: 'EN_EJECUCION',
+                  comentario: `Plan de acción registrado (${payload.actividades.length} actividades).`,
+                  actor: 'Administrador Cerro Corona',
+                  fechaCambio: now,
                 },
-                historialEstados: [
-                  ...e.historialEstados,
-                  {
-                    id: uid('hist'),
-                    estadoAnterior: e.estado,
-                    estadoNuevo: nuevoEstado,
-                    comentario: `Plan de acción registrado (${payload.actividades.length} actividades) y en ejecución.`,
-                    actor: 'Administrador Cerro Corona',
-                    fechaCambio: now,
-                  },
-                ],
-              }
-            : e
-        ),
-        notificaciones: [
-          {
-            id: uid('not'),
-            expedienteId,
-            codigoExpediente: target.codigoExpediente,
-            usuarioId: target.usuarioId,
-            evento: 'Plan de acción en ejecución',
-            canal: 'plataforma',
-            mensaje: `Se aprobó el plan de acción para su expediente ${target.codigoExpediente}.`,
-            leida: false,
-            fechaEnvio: now,
-          },
-          ...prev.notificaciones,
-        ],
-        auditoria: [
-          {
-            id: uid('aud'),
-            modulo: 'Plan de acción',
-            accion: 'Registro / actualización de plan de acción',
-            entidad: 'expedientes',
-            entidadId: target.codigoExpediente,
-            actor: 'Administrador Cerro Corona',
-            detalle: `${payload.actividades.length} actividades definidas`,
-            fechaAccion: now,
-          },
-          ...prev.auditoria,
-        ],
-      };
-    });
+              ],
+            }
+          : e
+      ),
+    }));
   };
 
   const actualizarEstadoActividad: AppContextValue['actualizarEstadoActividad'] = (
@@ -743,77 +856,51 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const emitirRespuesta: AppContextValue['emitirRespuesta'] = (expedienteId, payload) => {
     const now = new Date().toISOString();
-    setState((prev) => {
-      const target = prev.expedientes.find((e) => e.id === expedienteId);
-      if (!target) return prev;
-      const nuevoEstado: EstadoExpedienteCodigo = payload.solicitarConformidad
-        ? 'PENDIENTE_CONFORMIDAD'
-        : 'RESPUESTA_ENVIADA';
+    const target = state.expedientes.find((e) => e.id === expedienteId);
+    if (!target) return;
+    if (liveSession) {
+      void sbEmitirRespuesta(expedienteId, target.usuarioId, target.codigoExpediente, payload);
+    }
+    const nuevoEstado: EstadoExpedienteCodigo = payload.solicitarConformidad
+      ? 'PENDIENTE_CONFORMIDAD'
+      : 'RESPUESTA_ENVIADA';
 
-      return {
-        ...prev,
-        expedientes: prev.expedientes.map((e) =>
-          e.id === expedienteId
-            ? {
-                ...e,
-                etapaActual: 3,
-                estado: nuevoEstado,
-                conformidadReclamante: payload.solicitarConformidad ? 'Pendiente' : e.conformidadReclamante,
-                respuestas: [
-                  ...e.respuestas,
-                  {
-                    id: uid('resp'),
-                    etapa: payload.etapa,
-                    asunto: payload.asunto,
-                    contenido: payload.contenido,
-                    revisionLegalAplicada: payload.revisionLegalAplicada,
-                    constanciaRecepcionCodigo: `RESP-${Date.now().toString().slice(-6)}`,
-                    fechaEmision: now,
-                  },
-                ],
-                historialEstados: [
-                  ...e.historialEstados,
-                  {
-                    id: uid('hist'),
-                    estadoAnterior: e.estado,
-                    estadoNuevo: nuevoEstado,
-                    comentario: `Respuesta emitida: ${payload.asunto}`,
-                    actor: 'Administrador Cerro Corona',
-                    fechaCambio: now,
-                  },
-                ],
-              }
-            : e
-        ),
-        notificaciones: [
-          {
-            id: uid('not'),
-            expedienteId,
-            codigoExpediente: target.codigoExpediente,
-            usuarioId: target.usuarioId,
-            evento: 'Respuesta emitida',
-            canal: 'correo',
-            mensaje: `Se emitió respuesta formal para el expediente ${target.codigoExpediente}: ${payload.asunto}.`,
-            leida: false,
-            fechaEnvio: now,
-          },
-          ...prev.notificaciones,
-        ],
-        auditoria: [
-          {
-            id: uid('aud'),
-            modulo: 'Respuestas',
-            accion: 'Emisión de carta de respuesta',
-            entidad: 'expedientes',
-            entidadId: target.codigoExpediente,
-            actor: 'Administrador Cerro Corona',
-            detalle: payload.asunto,
-            fechaAccion: now,
-          },
-          ...prev.auditoria,
-        ],
-      };
-    });
+    setState((prev) => ({
+      ...prev,
+      expedientes: prev.expedientes.map((e) =>
+        e.id === expedienteId
+          ? {
+              ...e,
+              etapaActual: 3,
+              estado: nuevoEstado,
+              conformidadReclamante: payload.solicitarConformidad ? 'Pendiente' : e.conformidadReclamante,
+              respuestas: [
+                ...e.respuestas,
+                {
+                  id: uid('resp'),
+                  etapa: payload.etapa,
+                  asunto: payload.asunto,
+                  contenido: payload.contenido,
+                  revisionLegalAplicada: payload.revisionLegalAplicada,
+                  constanciaRecepcionCodigo: `RESP-${Date.now().toString().slice(-6)}`,
+                  fechaEmision: now,
+                },
+              ],
+              historialEstados: [
+                ...e.historialEstados,
+                {
+                  id: uid('hist'),
+                  estadoAnterior: e.estado,
+                  estadoNuevo: nuevoEstado,
+                  comentario: `Respuesta emitida: ${payload.asunto}`,
+                  actor: 'Administrador Cerro Corona',
+                  fechaCambio: now,
+                },
+              ],
+            }
+          : e
+      ),
+    }));
   };
 
   const ampliarPlazo: AppContextValue['ampliarPlazo'] = (expedienteId, diasAdicionales, justificacion) => {
@@ -823,7 +910,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!target) return prev;
       const baseDate = target.fechaLimiteResolucion ?? target.fechaLimiteEtapa2 ?? target.fechaLimiteEtapa1;
       const nuevaFecha = sumarDias(baseDate, diasAdicionales, prev.config.tipoCalculoPlazo);
-
       return {
         ...prev,
         expedientes: prev.expedientes.map((e) =>
@@ -842,47 +928,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                     fechaAmpliacion: now,
                   },
                 ],
-                historialEstados: [
-                  ...e.historialEstados,
-                  {
-                    id: uid('hist'),
-                    estadoAnterior: e.estado,
-                    estadoNuevo: e.estado,
-                    comentario: `Ampliación de plazo (+${diasAdicionales} días): ${justificacion}`,
-                    actor: 'Administrador Cerro Corona',
-                    fechaCambio: now,
-                  },
-                ],
               }
             : e
         ),
-        notificaciones: [
-          {
-            id: uid('not'),
-            expedienteId,
-            codigoExpediente: target.codigoExpediente,
-            usuarioId: target.usuarioId,
-            evento: 'Notificación de ampliación de plazo',
-            canal: 'correo',
-            mensaje: `Se amplió en ${diasAdicionales} días el plazo del expediente ${target.codigoExpediente}. Motivo: ${justificacion}`,
-            leida: false,
-            fechaEnvio: now,
-          },
-          ...prev.notificaciones,
-        ],
-        auditoria: [
-          {
-            id: uid('aud'),
-            modulo: 'Seguimiento',
-            accion: `Ampliación de plazo (+${diasAdicionales} días)`,
-            entidad: 'expedientes',
-            entidadId: target.codigoExpediente,
-            actor: 'Administrador Cerro Corona',
-            detalle: justificacion,
-            fechaAccion: now,
-          },
-          ...prev.auditoria,
-        ],
       };
     });
   };
@@ -893,61 +941,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     comentario
   ) => {
     const now = new Date().toISOString();
-    setState((prev) => {
-      const target = prev.expedientes.find((e) => e.id === expedienteId);
-      if (!target) return prev;
-      const isClosed = nuevoEstado === 'CERRADO' || nuevoEstado === 'ARCHIVADO';
-      return {
-        ...prev,
-        expedientes: prev.expedientes.map((e) =>
-          e.id === expedienteId
-            ? {
-                ...e,
-                estado: nuevoEstado,
-                fechaCierre: isClosed ? e.fechaCierre ?? now : e.fechaCierre,
-                historialEstados: [
-                  ...e.historialEstados,
-                  {
-                    id: uid('hist'),
-                    estadoAnterior: e.estado,
-                    estadoNuevo: nuevoEstado,
-                    comentario: comentario || `Estado actualizado a ${nuevoEstado}`,
-                    actor: 'Administrador Cerro Corona',
-                    fechaCambio: now,
-                  },
-                ],
-              }
-            : e
-        ),
-        notificaciones: [
-          {
-            id: uid('not'),
-            expedienteId,
-            codigoExpediente: target.codigoExpediente,
-            usuarioId: target.usuarioId,
-            evento: isClosed ? 'Cierre del expediente' : 'Cambio de estado',
-            canal: 'plataforma',
-            mensaje: `Expediente ${target.codigoExpediente} cambió de estado a ${nuevoEstado}.`,
-            leida: false,
-            fechaEnvio: now,
-          },
-          ...prev.notificaciones,
-        ],
-        auditoria: [
-          {
-            id: uid('aud'),
-            modulo: 'Expedientes',
-            accion: `Cambio de estado a ${nuevoEstado}`,
-            entidad: 'expedientes',
-            entidadId: target.codigoExpediente,
-            actor: 'Administrador Cerro Corona',
-            detalle: comentario || 'Actualización administrativa',
-            fechaAccion: now,
-          },
-          ...prev.auditoria,
-        ],
-      };
-    });
+    if (liveSession) {
+      void sbCambiarEstado(expedienteId, nuevoEstado, comentario);
+    }
+    const isClosed = nuevoEstado === 'CERRADO' || nuevoEstado === 'ARCHIVADO';
+    setState((prev) => ({
+      ...prev,
+      expedientes: prev.expedientes.map((e) =>
+        e.id === expedienteId
+          ? {
+              ...e,
+              estado: nuevoEstado,
+              fechaCierre: isClosed ? e.fechaCierre ?? now : e.fechaCierre,
+              historialEstados: [
+                ...e.historialEstados,
+                {
+                  id: uid('hist'),
+                  estadoAnterior: e.estado,
+                  estadoNuevo: nuevoEstado,
+                  comentario: comentario || `Estado actualizado a ${nuevoEstado}`,
+                  actor: 'Administrador Cerro Corona',
+                  fechaCambio: now,
+                },
+              ],
+            }
+          : e
+      ),
+    }));
   };
 
   const agregarEvidencia: AppContextValue['agregarEvidencia'] = (expedienteId, evidencia) => {
@@ -958,15 +978,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         e.id === expedienteId
           ? {
               ...e,
-              evidencias: [
-                ...e.evidencias,
-                {
-                  id: uid('ev'),
-                  expedienteId,
-                  ...evidencia,
-                  fechaCarga: now,
-                },
-              ],
+              evidencias: [...e.evidencias, { id: uid('ev'), expedienteId, ...evidencia, fechaCarga: now }],
             }
           : e
       ),
@@ -975,37 +987,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const registrarConformidad: AppContextValue['registrarConformidad'] = (expedienteId, conforme, comentario) => {
     const now = new Date().toISOString();
-    setState((prev) => {
-      const target = prev.expedientes.find((e) => e.id === expedienteId);
-      if (!target) return prev;
-      const nuevoEstado: EstadoExpedienteCodigo = conforme ? 'CERRADO' : 'PENDIENTE_CONFORMIDAD';
-      return {
-        ...prev,
-        expedientes: prev.expedientes.map((e) =>
-          e.id === expedienteId
-            ? {
-                ...e,
-                conformidadReclamante: conforme ? 'Conforme' : 'Disconforme',
-                estado: nuevoEstado,
-                fechaCierre: conforme ? now : e.fechaCierre,
-                historialEstados: [
-                  ...e.historialEstados,
-                  {
-                    id: uid('hist'),
-                    estadoAnterior: e.estado,
-                    estadoNuevo: nuevoEstado,
-                    comentario: conforme
-                      ? 'Reclamante registró conformidad. Expediente cerrado.'
-                      : `Reclamante registró disconformidad: ${comentario ?? 'Solicita revisión'}`,
-                    actor: target.solicitanteNombrePublico,
-                    fechaCambio: now,
-                  },
-                ],
-              }
-            : e
-        ),
-      };
-    });
+    if (liveSession) {
+      void sbRegistrarConformidad(expedienteId, conforme);
+    }
+    const nuevoEstado: EstadoExpedienteCodigo = conforme ? 'CERRADO' : 'PENDIENTE_CONFORMIDAD';
+    setState((prev) => ({
+      ...prev,
+      expedientes: prev.expedientes.map((e) =>
+        e.id === expedienteId
+          ? {
+              ...e,
+              conformidadReclamante: conforme ? 'Conforme' : 'Disconforme',
+              estado: nuevoEstado,
+              fechaCierre: conforme ? now : e.fechaCierre,
+              historialEstados: [
+                ...e.historialEstados,
+                {
+                  id: uid('hist'),
+                  estadoAnterior: e.estado,
+                  estadoNuevo: nuevoEstado,
+                  comentario: conforme ? 'Conformidad registrada.' : comentario ?? 'Disconformidad registrada.',
+                  actor: e.solicitanteNombrePublico,
+                  fechaCambio: now,
+                },
+              ],
+            }
+          : e
+      ),
+    }));
   };
 
   const solicitarApelacion: AppContextValue['solicitarApelacion'] = (
@@ -1014,176 +1023,58 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     documentosAdicionales
   ) => {
     const now = new Date().toISOString();
-    setState((prev) => {
-      const target = prev.expedientes.find((e) => e.id === expedienteId);
-      if (!target) return prev;
-      return {
-        ...prev,
-        expedientes: prev.expedientes.map((e) =>
-          e.id === expedienteId
-            ? {
-                ...e,
-                conformidadReclamante: 'Disconforme',
-                estado: 'EN_APELACION',
-                apelacion: {
-                  id: uid('apel'),
-                  fundamentos,
-                  documentosAdicionales,
-                  estado: 'Registrada',
-                  comiteConvocado: false,
-                  fechaSolicitud: now,
-                },
-                historialEstados: [
-                  ...e.historialEstados,
-                  {
-                    id: uid('hist'),
-                    estadoAnterior: e.estado,
-                    estadoNuevo: 'EN_APELACION',
-                    comentario: `Solicitud de segunda revisión / apelación registrada.`,
-                    actor: target.solicitanteNombrePublico,
-                    fechaCambio: now,
-                  },
-                ],
-              }
-            : e
-        ),
-        notificaciones: [
-          {
-            id: uid('not'),
-            expedienteId,
-            codigoExpediente: target.codigoExpediente,
-            usuarioId: target.usuarioId,
-            evento: 'Solicitud de apelación',
-            canal: 'plataforma',
-            mensaje: `Se registró la apelación del expediente ${target.codigoExpediente}.`,
-            leida: false,
-            fechaEnvio: now,
-          },
-          ...prev.notificaciones,
-        ],
-        auditoria: [
-          {
-            id: uid('aud'),
-            modulo: 'Apelaciones',
-            accion: 'Registro de apelación por reclamante',
-            entidad: 'expedientes',
-            entidadId: target.codigoExpediente,
-            actor: target.solicitanteNombrePublico,
-            detalle: fundamentos.slice(0, 120),
-            fechaAccion: now,
-          },
-          ...prev.auditoria,
-        ],
-      };
-    });
+    if (liveSession) {
+      void sbSolicitarApelacion(expedienteId, fundamentos);
+    }
+    setState((prev) => ({
+      ...prev,
+      expedientes: prev.expedientes.map((e) =>
+        e.id === expedienteId
+          ? {
+              ...e,
+              conformidadReclamante: 'Disconforme',
+              estado: 'EN_APELACION',
+              apelacion: {
+                id: uid('apel'),
+                fundamentos,
+                documentosAdicionales,
+                estado: 'Registrada',
+                comiteConvocado: false,
+                fechaSolicitud: now,
+              },
+            }
+          : e
+      ),
+    }));
   };
 
   const resolverApelacion: AppContextValue['resolverApelacion'] = (expedienteId, payload) => {
     const now = new Date().toISOString();
-    setState((prev) => {
-      const target = prev.expedientes.find((e) => e.id === expedienteId);
-      if (!target || !target.apelacion) return prev;
-      const finalizada = payload.estado === 'Resuelta';
-      const nuevoEstadoExp: EstadoExpedienteCodigo = finalizada ? 'CERRADO' : 'EN_APELACION';
-      return {
-        ...prev,
-        expedientes: prev.expedientes.map((e) =>
-          e.id === expedienteId && e.apelacion
-            ? {
-                ...e,
-                estado: nuevoEstadoExp,
-                fechaCierre: finalizada ? now : e.fechaCierre,
-                apelacion: {
-                  ...e.apelacion,
-                  estado: payload.estado,
-                  comiteConvocado: payload.comiteConvocado,
-                  areasConvocadas: payload.areasConvocadas,
-                  analisis: payload.analisis,
-                  decision: payload.decision,
-                  informeFinal: payload.informeFinal,
-                  fechaResolucion: finalizada ? now : e.apelacion.fechaResolucion,
-                },
-                respuestas: finalizada
-                  ? [
-                      ...e.respuestas,
-                      {
-                        id: uid('resp'),
-                        etapa: 3,
-                        asunto: `Resolución de Apelación (${payload.decision ?? 'Emitida'})`,
-                        contenido: payload.informeFinal || payload.analisis,
-                        revisionLegalAplicada: true,
-                        constanciaRecepcionCodigo: `APEL-${Date.now().toString().slice(-6)}`,
-                        fechaEmision: now,
-                      },
-                    ]
-                  : e.respuestas,
-                historialEstados: [
-                  ...e.historialEstados,
-                  {
-                    id: uid('hist'),
-                    estadoAnterior: e.estado,
-                    estadoNuevo: nuevoEstadoExp,
-                    comentario: `Apelación ${payload.estado}${payload.decision ? ` - Decisión: ${payload.decision}` : ''}`,
-                    actor: 'Comité de Quejas y Reclamos',
-                    fechaCambio: now,
-                  },
-                ],
-              }
-            : e
-        ),
-        notificaciones: [
-          {
-            id: uid('not'),
-            expedienteId,
-            codigoExpediente: target.codigoExpediente,
-            usuarioId: target.usuarioId,
-            evento: 'Resultado de apelación',
-            canal: 'correo',
-            mensaje: `Actualización de apelación en expediente ${target.codigoExpediente}: ${payload.estado}.`,
-            leida: false,
-            fechaEnvio: now,
-          },
-          ...prev.notificaciones,
-        ],
-        auditoria: [
-          {
-            id: uid('aud'),
-            modulo: 'Apelaciones',
-            accion: `Gestión de apelación (${payload.estado})`,
-            entidad: 'expedientes',
-            entidadId: target.codigoExpediente,
-            actor: 'Administrador Cerro Corona',
-            detalle: payload.decision ? `Decisión: ${payload.decision}` : payload.analisis.slice(0, 100),
-            fechaAccion: now,
-          },
-          ...prev.auditoria,
-        ],
-      };
-    });
-  };
-
-  const actualizarConfiguracion: AppContextValue['actualizarConfiguracion'] = (config) => {
-    const now = new Date().toISOString();
     setState((prev) => ({
       ...prev,
-      config,
-      auditoria: [
-        {
-          id: uid('aud'),
-          modulo: 'Configuración',
-          accion: 'Actualización de parámetros del sistema',
-          entidad: 'configuraciones',
-          entidadId: 'global',
-          actor: 'Administrador Cerro Corona',
-          detalle: `Cálculo de plazos: ${config.tipoCalculoPlazo} | N1:${config.plazoN1Dias}d N2:${config.plazoN2Dias}d N3:${config.plazoN3Dias}d`,
-          fechaAccion: now,
-        },
-        ...prev.auditoria,
-      ],
+      expedientes: prev.expedientes.map((e) =>
+        e.id === expedienteId && e.apelacion
+          ? {
+              ...e,
+              estado: payload.estado === 'Resuelta' ? 'CERRADO' : 'EN_APELACION',
+              fechaCierre: payload.estado === 'Resuelta' ? now : e.fechaCierre,
+              apelacion: {
+                ...e.apelacion,
+                ...payload,
+                fechaResolucion: payload.estado === 'Resuelta' ? now : e.apelacion.fechaResolucion,
+              },
+            }
+          : e
+      ),
     }));
   };
 
+  const actualizarConfiguracion: AppContextValue['actualizarConfiguracion'] = (config) => {
+    setState((prev) => ({ ...prev, config }));
+  };
+
   const marcarNotificacionLeida: AppContextValue['marcarNotificacionLeida'] = (id) => {
+    if (liveSession) void sbMarcarNotificacionLeida(id);
     setState((prev) => ({
       ...prev,
       notificaciones: prev.notificaciones.map((n) => (n.id === id ? { ...n, leida: true } : n)),
@@ -1192,6 +1083,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const resetearDemo = () => {
     localStorage.removeItem(STORAGE_KEY);
+    setLiveSession(false);
+    setLiveUser(null);
     setState({
       usuarios: DEMO_USUARIOS,
       perfiles: DEMO_PERFILES,
@@ -1209,8 +1102,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       value={{
         ...state,
         currentUser,
+        supabaseOnline,
+        liveSession,
+        cargandoSync,
+        refrescarDesdeSupabase,
         login,
-        loginByUserId,
+        loginDemoUser,
         logout,
         registerUsuario,
         solicitarPerfil,

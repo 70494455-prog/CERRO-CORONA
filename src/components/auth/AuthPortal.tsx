@@ -13,7 +13,7 @@ import {
   Users,
 } from 'lucide-react';
 import { GRUPOS_INTERES, getGrupoMeta } from '../../data/catalogs';
-import { useAppStore } from '../../store/useAppStore';
+import { ADMIN_EMAIL, useAppStore } from '../../store/useAppStore';
 import type { GrupoInteresCodigo } from '../../types/domain';
 
 interface Props {
@@ -22,13 +22,15 @@ interface Props {
 }
 
 export const AuthPortal: React.FC<Props> = ({ onOpenAnonimoForm, onOpenAnonimoConsulta }) => {
-  const { login, loginByUserId, registerUsuario } = useAppStore();
+  const { login, loginDemoUser, registerUsuario, supabaseOnline } = useAppStore();
   const [mode, setMode] = useState<'login' | 'register' | 'recover'>('login');
 
   // Login
   const [identificador, setIdentificador] = useState('');
   const [password, setPassword] = useState('');
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [infoMsg, setInfoMsg] = useState<string | null>(null);
 
   // Register
   const [metodoReg, setMetodoReg] = useState<'correo' | 'celular'>('correo');
@@ -45,101 +47,155 @@ export const AuthPortal: React.FC<Props> = ({ onOpenAnonimoForm, onOpenAnonimoCo
   const [recoverTarget, setRecoverTarget] = useState('');
   const [recoverSent, setRecoverSent] = useState(false);
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    const res = login(identificador, password);
-    if (!res.ok) setError(res.error ?? 'Error al iniciar sesión.');
+    setInfoMsg(null);
+    setLoading(true);
+    try {
+      const res = await login(identificador, password);
+      if (!res.ok) {
+        if (res.info) setInfoMsg(res.info);
+        else setError(res.error ?? 'Error al iniciar sesión.');
+      }
+    } finally {
+      setLoading(false);
+    }
   };
 
-  const handleRegister = (e: React.FormEvent) => {
+  const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setInfoMsg(null);
     if (!nombres.trim() || !apellidos.trim() || !regPass.trim()) {
       setError('Complete nombres, apellidos y contraseña.');
+      return;
+    }
+    if (regPass.trim().length < 6) {
+      setError('La contraseña debe tener al menos 6 caracteres.');
       return;
     }
     if (codigoVerificacion.trim().length < 4) {
       setError('Ingrese el código de verificación enviado a su correo o celular.');
       return;
     }
-    const res = registerUsuario({
-      nombres,
-      apellidos,
-      correo: metodoReg === 'correo' ? correo : undefined,
-      celular: metodoReg === 'celular' ? celular : undefined,
-      password: regPass,
-      grupoInicial: grupoInicial || undefined,
-      datosAcreditacion: grupoInicial ? datosAcred : undefined,
-    });
-    if (!res.ok) setError(res.error ?? 'No se pudo registrar la cuenta.');
+    setLoading(true);
+    try {
+      const res = await registerUsuario({
+        nombres,
+        apellidos,
+        correo: metodoReg === 'correo' ? correo : undefined,
+        celular: metodoReg === 'celular' ? celular : undefined,
+        password: regPass,
+        grupoInicial: grupoInicial || undefined,
+        datosAcreditacion: grupoInicial ? datosAcred : undefined,
+      });
+      if (!res.ok) {
+        setError(res.error ?? 'No se pudo registrar la cuenta.');
+      } else if (res.info) {
+        setInfoMsg(res.info);
+        setMode('login');
+      }
+    } finally {
+      setLoading(false);
+    }
   };
 
   const grupoMeta = grupoInicial ? getGrupoMeta(grupoInicial) : null;
 
   return (
     <div className="mx-auto max-w-6xl space-y-8">
-      {/* Hero + Acceso Anónimo */}
       <div className="grid gap-6 lg:grid-cols-12">
-        <div className="flex flex-col justify-between rounded-3xl bg-slate-900 p-7 text-white shadow-lg lg:col-span-7 sm:p-9">
-          <div>
-            <span className="inline-flex items-center gap-2 rounded-full bg-amber-500/20 px-3 py-1 text-xs font-semibold text-amber-300">
+        <div className="relative flex flex-col justify-between overflow-hidden rounded-3xl bg-slate-900 p-7 text-white shadow-lg lg:col-span-7 sm:p-9">
+          <img
+            src="/images/01_Fotografias/01_Originales_de_la_app/28_Portada_fondo.jpg"
+            alt="Entorno Mina Cerro Corona"
+            className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-25"
+          />
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-slate-950/90 via-slate-900/80 to-slate-900/70" />
+
+          <div className="relative z-10">
+            <span className="inline-flex items-center gap-2 rounded-full bg-amber-500/20 px-3 py-1 text-xs font-semibold text-amber-300 backdrop-blur-sm">
               Mina Cerro Corona · Plataforma Multiplataforma (PWA)
             </span>
             <h1 className="mt-4 text-2xl font-extrabold tracking-tight sm:text-4xl">
               Comunidad Conectada
             </h1>
-            <p className="mt-3 max-w-xl text-sm leading-relaxed text-slate-300">
+            <p className="mt-3 max-w-xl text-sm leading-relaxed text-slate-200">
               Canal oficial y transparente para presentar, gestionar y dar seguimiento a solicitudes, quejas,
               consultas, reportes, sugerencias y reclamos con control de plazos y flujograma en tiempo real.
             </p>
 
-            {/* 3 Grupos habilitados hoy */}
             <div className="mt-6 grid gap-3 sm:grid-cols-3">
               {[
-                { icon: <Users className="h-4 w-4 text-amber-400" />, title: 'Comunidad y pobladores', sub: 'Afectación socioambiental y diálogo' },
-                { icon: <HardHat className="h-4 w-4 text-amber-400" />, title: 'Trabajadores', sub: 'SSYMA, clima y condiciones laborales' },
-                { icon: <Briefcase className="h-4 w-4 text-amber-400" />, title: 'Contratistas', sub: 'Contratos, pases y operación' },
+                {
+                  icon: <Users className="h-4 w-4 text-amber-400" />,
+                  title: 'Comunidad y pobladores',
+                  sub: 'Afectación socioambiental y diálogo',
+                  img: '/images/01_Fotografias/01_Originales_de_la_app/38_Experiencia_humana_comunidad.jpg',
+                },
+                {
+                  icon: <HardHat className="h-4 w-4 text-amber-400" />,
+                  title: 'Trabajadores',
+                  sub: 'SSYMA, clima y condiciones laborales',
+                  img: '/images/01_Fotografias/01_Originales_de_la_app/40_Experiencia_humana_trabajadores.jpg',
+                },
+                {
+                  icon: <Briefcase className="h-4 w-4 text-amber-400" />,
+                  title: 'Contratistas',
+                  sub: 'Contratos, pases y operación',
+                  img: '/images/01_Fotografias/01_Originales_de_la_app/42_Experiencia_humana_contratistas.jpg',
+                },
               ].map((g) => (
-                <div key={g.title} className="rounded-2xl border border-white/10 bg-white/5 p-3.5">
-                  {g.icon}
-                  <p className="mt-2 text-xs font-bold text-white">{g.title}</p>
-                  <p className="mt-0.5 text-[11px] text-slate-400">{g.sub}</p>
+                <div key={g.title} className="overflow-hidden rounded-2xl border border-white/15 bg-slate-950/50 backdrop-blur-sm">
+                  <img src={g.img} alt={g.title} className="h-20 w-full object-cover opacity-90" />
+                  <div className="p-3">
+                    <div className="flex items-center gap-1.5">
+                      {g.icon}
+                      <p className="text-xs font-bold text-white">{g.title}</p>
+                    </div>
+                    <p className="mt-1 text-[11px] text-slate-300">{g.sub}</p>
+                  </div>
                 </div>
               ))}
             </div>
           </div>
 
-          {/* Botones de modalidad anónima */}
-          <div className="mt-8 rounded-2xl border border-amber-400/30 bg-amber-500/10 p-4">
-            <p className="text-xs font-bold uppercase tracking-wider text-amber-300">
-              Acceso sin registro (Modalidad Anónima)
-            </p>
-            <p className="mt-1 text-xs text-slate-300">
-              Presente un caso sin crear cuenta y reciba un código único con credencial privada para seguimiento seguro.
-            </p>
-            <div className="mt-3 flex flex-wrap gap-2.5">
-              <button
-                type="button"
-                onClick={onOpenAnonimoForm}
-                className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400"
-              >
-                <Lock className="h-4 w-4" />
-                Presentar Caso Anónimo
-              </button>
-              <button
-                type="button"
-                onClick={onOpenAnonimoConsulta}
-                className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2 text-xs font-semibold text-white hover:bg-white/20"
-              >
-                <Search className="h-4 w-4" />
-                Consultar con Código
-              </button>
+          <div className="relative z-10 mt-7 flex flex-col gap-4 rounded-2xl border border-amber-400/30 bg-slate-950/70 p-4 backdrop-blur-sm sm:flex-row sm:items-center">
+            <img
+              src="/images/03_Personajes_Conecta/04_Conecta_1.webp"
+              alt="Asistente Conecta"
+              className="h-16 w-16 shrink-0 rounded-xl bg-white/10 object-contain p-1"
+            />
+            <div className="flex-1">
+              <p className="text-xs font-bold uppercase tracking-wider text-amber-300">
+                Acceso sin registro (Modalidad Anónima)
+              </p>
+              <p className="mt-1 text-xs text-slate-300">
+                Presente un caso sin crear cuenta y reciba un código único con credencial privada para seguimiento seguro.
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2.5">
+                <button
+                  type="button"
+                  onClick={onOpenAnonimoForm}
+                  className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400"
+                >
+                  <Lock className="h-4 w-4" />
+                  Presentar Caso Anónimo
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenAnonimoConsulta}
+                  className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2 text-xs font-semibold text-white hover:bg-white/20"
+                >
+                  <Search className="h-4 w-4" />
+                  Consultar con Código
+                </button>
+              </div>
             </div>
           </div>
         </div>
 
-        {/* Panel Auth */}
         <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-5 sm:p-7">
           <div className="flex rounded-xl bg-slate-100 p-1">
             <button
@@ -167,6 +223,12 @@ export const AuthPortal: React.FC<Props> = ({ onOpenAnonimoForm, onOpenAnonimoCo
               Crear Cuenta
             </button>
           </div>
+
+          {infoMsg && (
+            <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800">
+              {infoMsg}
+            </div>
+          )}
 
           {mode === 'login' && (
             <form onSubmit={handleLogin} className="mt-5 space-y-4">
@@ -201,12 +263,25 @@ export const AuthPortal: React.FC<Props> = ({ onOpenAnonimoForm, onOpenAnonimoCo
 
               <button
                 type="submit"
-                className="w-full rounded-xl bg-slate-900 py-2.5 text-sm font-semibold text-white hover:bg-slate-800"
+                disabled={loading}
+                className="w-full rounded-xl bg-slate-900 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
               >
-                Ingresar a la Plataforma
+                {loading ? 'Verificando...' : 'Ingresar a la Plataforma'}
               </button>
 
-              <div className="text-right">
+              <div className="flex items-center justify-between pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIdentificador(ADMIN_EMAIL);
+                    setPassword('');
+                    setError(null);
+                  }}
+                  className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-800 hover:text-amber-700"
+                >
+                  <ShieldCheck className="h-4 w-4 text-amber-600" />
+                  Soy Administrador (ingresar clave)
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -284,7 +359,7 @@ export const AuthPortal: React.FC<Props> = ({ onOpenAnonimoForm, onOpenAnonimoCo
                   type="password"
                   value={regPass}
                   onChange={(e) => setRegPass(e.target.value)}
-                  placeholder="Contraseña"
+                  placeholder="Contraseña (mín. 6)"
                   className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
                 />
                 <input
@@ -292,7 +367,6 @@ export const AuthPortal: React.FC<Props> = ({ onOpenAnonimoForm, onOpenAnonimoCo
                   value={codigoVerificacion}
                   onChange={(e) => setCodigoVerificacion(e.target.value)}
                   placeholder="Código verificación"
-                  title="Código de verificación de contacto"
                   className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
                 />
               </div>
@@ -354,10 +428,15 @@ export const AuthPortal: React.FC<Props> = ({ onOpenAnonimoForm, onOpenAnonimoCo
 
               <button
                 type="submit"
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-amber-600 py-2.5 text-xs font-bold text-white hover:bg-amber-700"
+                disabled={loading}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-amber-600 py-2.5 text-xs font-bold text-white hover:bg-amber-700 disabled:opacity-60"
               >
                 <UserPlus className="h-4 w-4" />
-                Registrar y Verificar Cuenta
+                {loading
+                  ? 'Guardando en base de datos...'
+                  : supabaseOnline
+                    ? 'Registrar Cuenta en Supabase'
+                    : 'Registrar y Verificar Cuenta'}
               </button>
             </form>
           )}
@@ -402,42 +481,34 @@ export const AuthPortal: React.FC<Props> = ({ onOpenAnonimoForm, onOpenAnonimoCo
             </div>
           )}
 
-          {/* Accesos rápidos para pruebas de hoy */}
+          {/* Vista previa rápida solo para usuarios demo (Admin requiere contraseña obligatoria) */}
           <div className="mt-6 border-t border-slate-100 pt-4">
             <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              Acceso rápido de demostración (1 clic)
+              Vista previa local de usuarios (sin BD)
             </p>
-            <div className="mt-2.5 grid grid-cols-2 gap-2">
+            <div className="mt-2.5 grid grid-cols-3 gap-2">
               <button
                 type="button"
-                onClick={() => loginByUserId('usr-admin-1')}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-left text-xs font-bold text-amber-950 hover:bg-amber-100"
+                onClick={() => loginDemoUser('usr-com-1')}
+                className="inline-flex items-center justify-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100"
               >
-                <ShieldCheck className="h-4 w-4 shrink-0 text-amber-700" />
-                Admin Único
-              </button>
-              <button
-                type="button"
-                onClick={() => loginByUserId('usr-com-1')}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-left text-xs font-semibold text-slate-800 hover:bg-slate-100"
-              >
-                <Users className="h-4 w-4 shrink-0 text-sky-600" />
+                <Users className="h-3.5 w-3.5 text-sky-600" />
                 Comunidad
               </button>
               <button
                 type="button"
-                onClick={() => loginByUserId('usr-trab-1')}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-left text-xs font-semibold text-slate-800 hover:bg-slate-100"
+                onClick={() => loginDemoUser('usr-trab-1')}
+                className="inline-flex items-center justify-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100"
               >
-                <HardHat className="h-4 w-4 shrink-0 text-emerald-600" />
+                <HardHat className="h-3.5 w-3.5 text-emerald-600" />
                 Trabajadores
               </button>
               <button
                 type="button"
-                onClick={() => loginByUserId('usr-cont-1')}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-left text-xs font-semibold text-slate-800 hover:bg-slate-100"
+                onClick={() => loginDemoUser('usr-cont-1')}
+                className="inline-flex items-center justify-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100"
               >
-                <Briefcase className="h-4 w-4 shrink-0 text-violet-600" />
+                <Briefcase className="h-3.5 w-3.5 text-violet-600" />
                 Contratistas
               </button>
             </div>

@@ -19,9 +19,9 @@ export const ConsultaAnonimaView: React.FC<Props> = ({ onBack }) => {
   const [apelacionTexto, setApelacionTexto] = useState('');
   const [mostrarApelacion, setMostrarApelacion] = useState(false);
 
-  const handleBuscar = (e: React.FormEvent) => {
+  const handleBuscar = async (e: React.FormEvent) => {
     e.preventDefault();
-    const found = consultarAnonimo(codigo, credencial);
+    const found = await consultarAnonimo(codigo, credencial);
     setResultado(found);
     setBuscado(true);
   };
