@@ -6,6 +6,7 @@ import {
   Download,
   FileSpreadsheet,
   FolderKanban,
+  Globe2,
   History,
   Menu,
   Scale,
@@ -35,6 +36,7 @@ import type {
 import { calcularEstadoPlazo, formatearFecha, formatearFechaHora } from '../../utils/deadlines';
 import { CriticidadBadge, EstadoBadge, PerfilEstadoBadge, PlazoBadge } from '../common/StatusBadges';
 import { AdminExpedienteDetail } from './AdminExpedienteDetail';
+import { CerroCorona360Hub } from './cerroCorona360/CerroCorona360Hub';
 
 type AdminModule =
   | 'dashboard'
@@ -43,6 +45,7 @@ type AdminModule =
   | 'usuarios'
   | 'apelaciones'
   | 'reportes'
+  | 'cerro360'
   | 'configuracion'
   | 'auditoria';
 
@@ -186,6 +189,7 @@ export const AdminPanel: React.FC = () => {
     { id: 'usuarios', label: 'Usuarios Registrados', icon: <Users className="h-4 w-4" /> },
     { id: 'apelaciones', label: 'Apelaciones', icon: <Scale className="h-4 w-4" />, badge: apelacionesList.length || undefined },
     { id: 'reportes', label: 'Reportes y Matriz', icon: <FileSpreadsheet className="h-4 w-4" /> },
+    { id: 'cerro360', label: 'CERRO CORONA 360°', icon: <Globe2 className="h-4 w-4 text-amber-500" /> },
     { id: 'configuracion', label: 'Configuración', icon: <Settings className="h-4 w-4" /> },
     { id: 'auditoria', label: 'Auditoría', icon: <History className="h-4 w-4" /> },
   ];
@@ -827,6 +831,13 @@ export const AdminPanel: React.FC = () => {
                   </table>
                 </div>
               </div>
+            )}
+
+            {/* MÓDULO 6B: CERRO CORONA 360° (4 MAPAS INTEGRADOS) */}
+            {modulo === 'cerro360' && (
+              <CerroCorona360Hub
+                onAbrirExpedienteEnGestion={(expId) => setSelectedExpId(expId)}
+              />
             )}
 
             {/* MÓDULO 7: CONFIGURACIÓN */}
