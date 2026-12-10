@@ -46,8 +46,8 @@ const NODOS_FLUJOGRAMA: FlujogramaNode[] = [
     kind: 'decision',
     titulo: '¿Es una queja o reclamo?',
     responsable: 'G. Social',
-    detalle: 'Se evalúa la naturaleza del ingreso para determinar si sigue el procedimiento SSYMA-P03.11.',
-    ramaSi: 'Sí → Continúa con el registro formal en la ficha SSYMA-P03.11-F04.',
+    detalle: 'Se evalúa la naturaleza del ingreso para determinar si sigue el procedimiento SOMMA-P03.11.',
+    ramaSi: 'Sí → Continúa con el registro formal en la ficha SOMMA-P03.11-F04.',
     ramaNo: 'No → Se deriva al lineamiento de comunicaciones externas (p-ext).',
   },
   {
@@ -70,7 +70,7 @@ const NODOS_FLUJOGRAMA: FlujogramaNode[] = [
     id: 'p-f04',
     fase: 1,
     kind: 'documento',
-    titulo: 'Formato SSYMA-P03.11-F04',
+    titulo: 'Formato SOMMA-P03.11-F04',
     detalle: 'Documento oficial de registro de ingreso de Quejas y Reclamos vinculado al código único de expediente.',
   },
   {
@@ -211,7 +211,7 @@ const NODOS_FLUJOGRAMA: FlujogramaNode[] = [
     id: 'p-db',
     fase: 3,
     kind: 'documento',
-    titulo: 'Data Base SSYMA',
+    titulo: 'Data Base SOMMA',
     detalle: 'Repositorio centralizado de evidencias, actas, fotografías e historial de cumplimiento.',
   },
   {

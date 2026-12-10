@@ -666,7 +666,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         fechaAcontecimiento: input.fechaAcontecimiento,
         datosEspecificosGrupo: input.datosEspecificosGrupo,
         contactoOpcionalAnonimo: input.contactoOpcionalAnonimo,
-        fichaCodigo: 'SSYMA-P03.11-F04',
+        fichaCodigo: 'SOMMA-P03.11-F04',
         etapaActual: 1,
         estado: 'RECIBIDO',
         fechaRegistro: now,

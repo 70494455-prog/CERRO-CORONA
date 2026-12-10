@@ -11,8 +11,13 @@ import {
   Landmark,
   Languages,
   Lock,
+  Mail,
+  MapPin,
+  MessageCircle,
+  MessageSquare,
   Mic,
   MicOff,
+  Phone,
   ShieldCheck,
   Sparkles,
   Upload,
@@ -133,7 +138,7 @@ const TEMAS_SOLICITUD: Array<{ id: string; label: string; icon: string; areaSuge
   { id: 'ambiente', label: 'Polvo, ruido y cuidado ambiental', icon: '/images/02_Iconos_3D/13_Medio_ambiente.webp', areaSugerida: 'Medio Ambiente y Monitoreo Hídrico' },
   { id: 'obras', label: 'Proyectos y obras comunitarias', icon: '/images/02_Iconos_3D/16_Infraestructura.webp', areaSugerida: 'Gerencia de Gestión y Desarrollo Social' },
   { id: 'empleo', label: 'Empleo y capacitación local', icon: '/images/02_Iconos_3D/14_Empleo_local.webp', areaSugerida: 'Gestión Humana / Relaciones Laborales' },
-  { id: 'salud', label: 'Salud y seguridad comunitaria / laboral', icon: '/images/02_Iconos_3D/17_Salud_y_seguridad.webp', areaSugerida: 'Seguridad y Salud Ocupacional (SSYMA)' },
+  { id: 'salud', label: 'Salud y seguridad comunitaria / laboral', icon: '/images/02_Iconos_3D/17_Salud_y_seguridad.webp', areaSugerida: 'Seguridad y Salud Ocupacional (SOMMA)' },
   { id: 'dialogo', label: 'Mejorar el diálogo y compromisos', icon: '/images/02_Iconos_3D/15_Compromisos_sociales.webp', areaSugerida: 'Gerencia de Gestión y Desarrollo Social' },
   { id: 'tierras', label: 'Tierras, vías y propiedad', icon: '/images/02_Iconos_3D/18_Tierras.webp', areaSugerida: 'Gerencia de Gestión y Desarrollo Social' },
   { id: 'derechos', label: 'Respeto, trato y derechos humanos', icon: '/images/02_Iconos_3D/19_Derechos_humanos.webp', areaSugerida: 'Asuntos Legales y Cumplimiento' },
@@ -194,6 +199,10 @@ export const CasoFormPorGrupo: React.FC<Props> = ({
   const [fechaAcontecimiento, setFechaAcontecimiento] = useState(new Date().toISOString().slice(0, 10));
   const [datosEspecificos, setDatosEspecificos] = useState<Record<string, string>>({});
   const [contactoOpcional, setContactoOpcional] = useState('');
+  const [mediosComunicacion, setMediosComunicacion] = useState<string[]>([]);
+  const [medioOtroTexto, setMedioOtroTexto] = useState('');
+  const [datoContactoComunicacion, setDatoContactoComunicacion] = useState('');
+  const [horarioContacto, setHorarioContacto] = useState('Cualquier horario');
   const [territorio, setTerritorio] = useState<TerritorioSelection>({
     region: '',
     provincia: '',
@@ -414,6 +423,23 @@ export const CasoFormPorGrupo: React.FC<Props> = ({
       return;
     }
 
+    const requiereDatoContacto = mediosComunicacion.some((m) => m !== 'Portal web / Plataforma');
+    const contactoFinal = datoContactoComunicacion.trim() || contactoOpcional.trim();
+    if (modalidad === 'identificada' && requiereDatoContacto && !contactoFinal) {
+      setError(
+        'Por favor indique el número de celular, WhatsApp, correo o referencia de contacto para el medio seleccionado.'
+      );
+      return;
+    }
+    if (mediosComunicacion.includes('Otro') && !medioOtroTexto.trim()) {
+      setError('Por favor especifique cuál es el otro medio de comunicación preferido.');
+      return;
+    }
+
+    const mediosLista = mediosComunicacion
+      .map((m) => (m === 'Otro' && medioOtroTexto.trim() ? `Otro (${medioOtroTexto.trim()})` : m))
+      .filter(Boolean);
+
     const lugarFinal =
       territorio.resumenTexto ||
       datosEspecificos.comunidadOrigen ||
@@ -444,6 +470,9 @@ export const CasoFormPorGrupo: React.FC<Props> = ({
       ...(territorio.lat !== undefined && territorio.lng !== undefined
         ? { coordenadas: `${territorio.lat.toFixed(5)}, ${territorio.lng.toFixed(5)}` }
         : {}),
+      ...(mediosLista.length > 0 ? { medioComunicacion: mediosLista.join(', ') } : {}),
+      ...(contactoFinal ? { datoContactoComunicacion: contactoFinal } : {}),
+      ...(horarioContacto && mediosLista.length > 0 ? { horarioContactoPreferido: horarioContacto } : {}),
     };
 
     setIsSubmitting(true);
@@ -461,7 +490,7 @@ export const CasoFormPorGrupo: React.FC<Props> = ({
             : areaInvolucrada,
         fechaAcontecimiento,
         datosEspecificosGrupo: datosCombinados,
-        contactoOpcionalAnonimo: modalidad === 'anonima' ? contactoOpcional.trim() || undefined : undefined,
+        contactoOpcionalAnonimo: modalidad === 'anonima' ? contactoFinal || undefined : undefined,
         evidencias,
       });
 
@@ -505,7 +534,26 @@ export const CasoFormPorGrupo: React.FC<Props> = ({
                 {creado.codigoExpediente}
               </p>
             </div>
-            {creado.credencialAnonima && (
+            {creado.datosEspecificosGrupo.medioComunicacion && (
+            <div className="mt-3 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700">
+              <span className="font-semibold text-slate-900">Medio de respuesta seleccionado:</span>{' '}
+              {creado.datosEspecificosGrupo.medioComunicacion}
+              {creado.datosEspecificosGrupo.datoContactoComunicacion && (
+                <>
+                  {' · '}
+                  <strong>Contacto:</strong> {creado.datosEspecificosGrupo.datoContactoComunicacion}
+                </>
+              )}
+              {creado.datosEspecificosGrupo.horarioContactoPreferido && (
+                <>
+                  {' · '}
+                  <span className="text-slate-500">({creado.datosEspecificosGrupo.horarioContactoPreferido})</span>
+                </>
+              )}
+            </div>
+          )}
+
+          {creado.credencialAnonima && (
               <div>
                 <p className="text-xs font-medium text-amber-700">Credencial Privada Anónima</p>
                 <p className="mt-1 font-mono text-xl font-bold tracking-wider text-amber-700">
@@ -514,6 +562,25 @@ export const CasoFormPorGrupo: React.FC<Props> = ({
               </div>
             )}
           </div>
+
+          {creado.datosEspecificosGrupo.medioComunicacion && (
+            <div className="mt-3 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700">
+              <span className="font-semibold text-slate-900">Medio de respuesta seleccionado:</span>{' '}
+              {creado.datosEspecificosGrupo.medioComunicacion}
+              {creado.datosEspecificosGrupo.datoContactoComunicacion && (
+                <>
+                  {' · '}
+                  <strong>Contacto:</strong> {creado.datosEspecificosGrupo.datoContactoComunicacion}
+                </>
+              )}
+              {creado.datosEspecificosGrupo.horarioContactoPreferido && (
+                <>
+                  {' · '}
+                  <span className="text-slate-500">({creado.datosEspecificosGrupo.horarioContactoPreferido})</span>
+                </>
+              )}
+            </div>
+          )}
 
           {creado.credencialAnonima && (
             <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
@@ -548,6 +615,10 @@ export const CasoFormPorGrupo: React.FC<Props> = ({
               setDatosEspecificos({});
               setDetalleTipoCaso({});
               setRecursosElegidos([]);
+              setMediosComunicacion([]);
+              setMedioOtroTexto('');
+              setDatoContactoComunicacion('');
+              setHorarioContacto('Cualquier horario');
               setEvidencias([]);
             }}
             className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
@@ -1136,6 +1207,138 @@ export const CasoFormPorGrupo: React.FC<Props> = ({
             ))}
           </div>
         )}
+      </div>
+
+      {/* 7. Medio por donde la empresa se comunicará contigo */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
+        <div>
+          <span className="text-[11px] font-bold uppercase tracking-wider text-amber-700">
+            CONTACTO Y RESPUESTA
+          </span>
+          <h4 className="mt-0.5 text-base font-bold text-slate-900">
+            ¿Por qué medio deseas que la empresa se comunique contigo?
+          </h4>
+          <p className="text-xs text-slate-500">
+            Elige uno o más canales para recibir el acuse de recibo, coordinaciones o la respuesta formal a tu caso.
+            {modalidad === 'anonima' && ' En modalidad anónima puedes elegir solo el Portal web o indicar un contacto alternativo opcional.'}
+          </p>
+        </div>
+
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {[
+            { id: 'WhatsApp', label: 'WhatsApp', icon: <MessageCircle className="h-4 w-4 text-emerald-600" /> },
+            { id: 'Teléfono / Llamada', label: 'Teléfono / Llamada', icon: <Phone className="h-4 w-4 text-sky-600" /> },
+            { id: 'Correo electrónico', label: 'Correo electrónico', icon: <Mail className="h-4 w-4 text-amber-600" /> },
+            { id: 'SMS', label: 'SMS (Mensaje de texto)', icon: <MessageSquare className="h-4 w-4 text-indigo-600" /> },
+            { id: 'Carta / Visita presencial', label: 'Carta / Visita presencial', icon: <MapPin className="h-4 w-4 text-rose-600" /> },
+            { id: 'Portal web / Plataforma', label: 'Solo Portal web', icon: <ShieldCheck className="h-4 w-4 text-slate-600" /> },
+            { id: 'Otro', label: 'Otro medio', icon: <Sparkles className="h-4 w-4 text-violet-600" /> },
+          ].map((canal) => {
+            const active = mediosComunicacion.includes(canal.id);
+            return (
+              <button
+                key={canal.id}
+                type="button"
+                onClick={() =>
+                  setMediosComunicacion((prev) =>
+                    prev.includes(canal.id) ? prev.filter((item) => item !== canal.id) : [...prev, canal.id]
+                  )
+                }
+                className={`flex items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-left text-xs font-semibold transition ${
+                  active
+                    ? 'border-amber-500 bg-amber-50 text-amber-950 ring-1 ring-amber-400'
+                    : 'border-slate-200 bg-slate-50/70 text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                <span className="shrink-0">{canal.icon}</span>
+                <span>{canal.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {mediosComunicacion.includes('Otro') && (
+          <div>
+            <label className="block text-xs font-semibold text-slate-700">
+              Especifica el otro medio de comunicación
+            </label>
+            <input
+              type="text"
+              value={medioOtroTexto}
+              onChange={(e) => setMedioOtroTexto(e.target.value)}
+              placeholder="Ej: Radio comunitaria, mediante presidente de comunidad, etc."
+              className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs text-slate-800"
+            />
+          </div>
+        )}
+
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div className="sm:col-span-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="block text-xs font-semibold text-slate-700">
+                Número de celular / WhatsApp, correo o referencia de contacto
+              </label>
+              {currentUser && modalidad === 'identificada' && (currentUser.celular || currentUser.correo) && (
+                <div className="flex flex-wrap gap-1.5">
+                  {currentUser.celular && (
+                    <button
+                      type="button"
+                      onClick={() => setDatoContactoComunicacion(currentUser.celular || '')}
+                      className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-amber-100 hover:text-amber-900"
+                    >
+                      Usar mi celular ({currentUser.celular})
+                    </button>
+                  )}
+                  {currentUser.correo && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDatoContactoComunicacion((prev) =>
+                          prev && prev !== currentUser.correo
+                            ? `${prev} / ${currentUser.correo}`
+                            : currentUser.correo || ''
+                        )
+                      }
+                      className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-amber-100 hover:text-amber-900"
+                    >
+                      Usar mi correo
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+            <input
+              type="text"
+              value={datoContactoComunicacion}
+              onChange={(e) => setDatoContactoComunicacion(e.target.value)}
+              placeholder={
+                mediosComunicacion.includes('Correo electrónico') &&
+                !mediosComunicacion.includes('WhatsApp') &&
+                !mediosComunicacion.includes('Teléfono / Llamada')
+                  ? 'Ej: tu.nombre@correo.com'
+                  : mediosComunicacion.includes('Carta / Visita presencial') &&
+                      mediosComunicacion.length === 1
+                    ? 'Ej: Sector / Caserío, referencia de vivienda o local comunal'
+                    : 'Ej: 987 654 321 (WhatsApp / teléfono) o tu.nombre@correo.com'
+              }
+              className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-800 placeholder:text-slate-400"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700">Horario preferido (opcional)</label>
+            <select
+              value={horarioContacto}
+              onChange={(e) => setHorarioContacto(e.target.value)}
+              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs text-slate-800"
+            >
+              <option value="Cualquier horario">Cualquier horario</option>
+              <option value="Mañana (8:00 a 12:00)">Mañana (8:00 a 12:00)</option>
+              <option value="Tarde (14:00 a 18:00)">Tarde (14:00 a 18:00)</option>
+              <option value="Fines de semana">Fines de semana</option>
+            </select>
+          </div>
+        </div>
       </div>
 
       {error && (

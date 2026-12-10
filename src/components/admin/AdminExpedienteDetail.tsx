@@ -8,6 +8,7 @@ import {
   FileCheck2,
   Languages,
   Paperclip,
+  Phone,
   Plus,
   Scale,
   Send,
@@ -210,6 +211,29 @@ export const AdminExpedienteDetail: React.FC<Props> = ({ expediente, onBack }) =
               Datos específicos ({getGrupoMeta(expediente.grupoCodigo).nombre})
             </p>
             <div className="mt-1.5 space-y-1">
+              {(expediente.datosEspecificosGrupo.medioComunicacion ||
+                expediente.datosEspecificosGrupo.datoContactoComunicacion ||
+                expediente.contactoOpcionalAnonimo) && (
+                <div className="mb-2 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-950">
+                  <Phone className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700" />
+                  <div>
+                    <p className="font-semibold">
+                      Medio preferido: {expediente.datosEspecificosGrupo.medioComunicacion || 'Contacto directo'}
+                    </p>
+                    <p>
+                      Contacto:{' '}
+                      <strong>
+                        {expediente.datosEspecificosGrupo.datoContactoComunicacion ||
+                          expediente.contactoOpcionalAnonimo ||
+                          'Portal web'}
+                      </strong>
+                      {expediente.datosEspecificosGrupo.horarioContactoPreferido
+                        ? ` · ${expediente.datosEspecificosGrupo.horarioContactoPreferido}`
+                        : ''}
+                    </p>
+                  </div>
+                </div>
+              )}
               {Object.entries(expediente.datosEspecificosGrupo).map(([k, v]) => (
                 <p key={k}>
                   <span className="font-medium capitalize text-slate-600">{k}:</span> {v}
@@ -306,7 +330,7 @@ export const AdminExpedienteDetail: React.FC<Props> = ({ expediente, onBack }) =
             <div className="flex flex-col justify-end gap-2 text-xs">
               <label className="inline-flex items-center gap-2 font-medium text-slate-700">
                 <input type="checkbox" checked={esQR} onChange={(e) => setEsQR(e.target.checked)} />
-                Corresponde a Queja o Reclamo (Ficha SSYMA-P03.11-F04)
+                Corresponde a Queja o Reclamo (Ficha SSOMA-P03.11-F04)
               </label>
               <label className="inline-flex items-center gap-2 font-medium text-slate-700">
                 <input type="checkbox" checked={enviarAcuse} onChange={(e) => setEnviarAcuse(e.target.checked)} />

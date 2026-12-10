@@ -226,7 +226,7 @@ export function convertirRegistroHistoricoAGeo(row: RegistroHistoricoRaw): Exped
     descripcion: row.Descripcion || 'Registro histórico documentado.',
     fechaAcontecimiento: fechaIso,
     fechaRegistro: fechaRegistroIso,
-    fichaCodigo: 'SSYMA-P03.11-F04',
+    fichaCodigo: 'SOMMA-P03.11-F04',
     etapaActual: estado === 'CERRADO' || estado === 'ARCHIVADO' || estado === 'RESPUESTA_ENVIADA' ? 3 : 2,
     fechaLimiteEtapa1: fechaRegistroIso,
     lugarComunidad:

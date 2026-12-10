@@ -81,13 +81,6 @@ export const GRUPOS_INTERES: GrupoInteresMeta[] = [
           'Consulta informativa comunitaria',
         ],
       },
-      {
-        key: 'canalRespuestaPreferido',
-        label: 'Canal preferido para recibir respuesta',
-        placeholder: 'Seleccione un canal',
-        type: 'select',
-        options: ['Plataforma digital', 'Correo electrónico', 'SMS / WhatsApp', 'Carta física en oficina comunitaria'],
-      },
     ],
     categoriasSugeridas: ['Ambiental / Hídrico', 'Tránsito y Vías', 'Social y Empleo Local', 'Infraestructura'],
   },
@@ -95,7 +88,7 @@ export const GRUPOS_INTERES: GrupoInteresMeta[] = [
     codigo: 'TRABAJADORES',
     nombre: 'Trabajadores',
     resumen: 'Personal directo en planilla de Mina Cerro Corona en operación y sede administrativa.',
-    enfoque: 'Seguridad y salud ocupacional (SSYMA), condiciones operativas, clima laboral, turnos o ética.',
+    enfoque: 'Seguridad y salud ocupacional (SOMMA), condiciones operativas, clima laboral, turnos o ética.',
     habilitadoHoy: true,
     camposAcreditacion: [
       {
@@ -115,7 +108,7 @@ export const GRUPOS_INTERES: GrupoInteresMeta[] = [
           'Operaciones Mina',
           'Planta de Procesos',
           'Mantenimiento',
-          'SSYMA / Seguridad',
+          'SOMMA / Seguridad',
           'Gestión Humana',
           'Gestión y Desarrollo Social',
           'Administración y Finanzas',
@@ -145,7 +138,7 @@ export const GRUPOS_INTERES: GrupoInteresMeta[] = [
         type: 'select',
         required: true,
         options: [
-          'Condición insegura o acto subestándar (SSYMA)',
+          'Condición insegura o acto subestándar (SOMMA)',
           'Bienestar, campamento o alimentación',
           'Clima laboral / Trato interpersonal',
           'Beneficios, planilla o jornada',
@@ -153,7 +146,7 @@ export const GRUPOS_INTERES: GrupoInteresMeta[] = [
         ],
       },
     ],
-    categoriasSugeridas: ['SSYMA / Seguridad', 'Bienestar y Campamento', 'Relaciones Laborales', 'Mejora Continua'],
+    categoriasSugeridas: ['SOMMA / Seguridad', 'Bienestar y Campamento', 'Relaciones Laborales', 'Mejora Continua'],
   },
   {
     codigo: 'CONTRATISTAS',
@@ -434,7 +427,7 @@ export const ESTADOS_EXPEDIENTE: EstadoMeta[] = [
 export const AREAS_CERRO_CORONA: string[] = [
   'Gerencia de Gestión y Desarrollo Social',
   'Medio Ambiente y Monitoreo Hídrico',
-  'Seguridad y Salud Ocupacional (SSYMA)',
+  'Seguridad y Salud Ocupacional (SOMMA)',
   'Gestión Humana / Relaciones Laborales',
   'Administración de Contratos y Logística',
   'Operaciones Mina y Transporte',
@@ -451,7 +444,7 @@ export const ETAPAS_FLUJOGRAMA = [
       'Recepción del caso desde portal web o módulo anónimo',
       'Derivación a Gerencia de Gestión y Desarrollo Social',
       'Evaluación para determinar si corresponde a Q&R o comunicaciones externas',
-      'Registro de ficha SSYMA-P03.11-F04 y matriz de seguimiento',
+      'Registro de ficha SOMMA-P03.11-F04 y matriz de seguimiento',
       'Identificación del área involucrada y generación de expediente',
       'Envío de acuse de recibo y coordinación de reunión inicial',
     ],

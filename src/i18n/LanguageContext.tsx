@@ -5,7 +5,7 @@ export type AppLang = 'es' | 'qu';
 const TRANSLATIONS: Record<string, { es: string; qu: string }> = {
   app_title: { es: 'Comunidad Conectada', qu: 'Ayllu T’inkisqa' },
   app_subtitle: { es: 'Mina Cerro Corona · Gestión de Q&R', qu: 'Cerro Corona Qhuya · Mañakuykuna Kamachiy' },
-  nav_flowchart: { es: 'Flujograma SSYMA', qu: 'Puriy Ñan (Flujograma)' },
+  nav_flowchart: { es: 'Flujograma SOMMA', qu: 'Puriy Ñan (Flujograma)' },
   nav_search_case: { es: 'Consultar Expediente', qu: 'Qillqasqa Maskhay' },
   nav_login: { es: 'Ingresar', qu: 'Yaykuy' },
   nav_logout: { es: 'Salir', qu: 'Lluqsiy' },
@@ -58,8 +58,8 @@ const TRANSLATIONS: Record<string, { es: string; qu: string }> = {
   user_notifications: { es: 'Notificaciones', qu: 'Willakuykuna' },
   // Flujograma
   flow_title: {
-    es: 'Gold Fields · Cerro Corona · SSYMA-P03.11 versión 14',
-    qu: 'Gold Fields · Cerro Corona · SSYMA-P03.11 (14 kaq)',
+    es: 'Gold Fields · Cerro Corona · SOMMA-P03.11 versión 14',
+    qu: 'Gold Fields · Cerro Corona · SOMMA-P03.11 (14 kaq)',
   },
   flow_subtitle: {
     es: 'Flujograma de atención y resolución de quejas y reclamos',

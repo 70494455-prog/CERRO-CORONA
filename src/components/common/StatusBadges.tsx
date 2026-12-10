@@ -96,7 +96,7 @@ export const FlujogramaResumen: React.FC<{
         <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-600">
           Flujograma de Atención del Expediente
         </h4>
-        <span className="text-xs text-slate-500">Procedimiento SSYMA-P03.11-F04</span>
+        <span className="text-xs text-slate-500">Procedimiento SOMMA-P03.11-F04</span>
       </div>
       <div className="grid gap-3 md:grid-cols-3">
         {ETAPAS_FLUJOGRAMA.map((item) => {

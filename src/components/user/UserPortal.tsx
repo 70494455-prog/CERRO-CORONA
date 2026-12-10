@@ -148,7 +148,7 @@ export const UserPortal: React.FC = () => {
             },
             {
               id: 'flujograma',
-              label: 'Flujograma SSYMA-P03.11',
+              label: 'Flujograma SOMMA-P03.11',
               icon: <GitBranch className="h-4 w-4" />,
             },
           ].map((item) => (

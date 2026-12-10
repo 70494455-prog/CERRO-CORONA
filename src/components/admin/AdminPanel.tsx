@@ -777,7 +777,7 @@ export const AdminPanel: React.FC = () => {
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h1 className="text-lg font-bold text-slate-900">
-                      Matriz de Seguimiento de Q&R (SSYMA-P03.11-F04) y Exportación
+                      Matriz de Seguimiento de Q&R (SOMMA-P03.11-F04) y Exportación
                     </h1>
                     <p className="text-xs text-slate-500">
                       Exporte la matriz filtrada en formato CSV compatible con Excel o imprima el reporte institucional.

@@ -143,7 +143,7 @@ export const AuthPortal: React.FC<Props> = ({ onOpenAnonimoForm, onOpenAnonimoCo
                   codigo: 'TRABAJADORES',
                   icon: <HardHat className="h-4 w-4 text-amber-400" />,
                   title: lang === 'qu' ? t('group_TRABAJADORES') : 'Trabajadores',
-                  sub: 'SSYMA, clima y condiciones laborales',
+                  sub: 'SOMMA, clima y condiciones laborales',
                   img: '/images/01_Fotografias/01_Originales_de_la_app/40_Experiencia_humana_trabajadores.jpg',
                 },
                 {

@@ -219,7 +219,7 @@ const AppShell: React.FC = () => {
           </div>
 
           <span className="text-center text-[11px] text-slate-400 sm:text-right">
-            Comunidad Conectada · Mina Cerro Corona · PWA · Ficha SSYMA-P03.11-F04
+            Comunidad Conectada · Mina Cerro Corona · PWA · Ficha SOMMA-P03.11-F04
           </span>
         </div>
       </footer>
