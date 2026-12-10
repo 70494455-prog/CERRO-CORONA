@@ -29,6 +29,29 @@ export interface ExpedienteGeo extends Expediente {
   tieneRespuesta: boolean;
   tieneCompromiso: boolean;
   esVencido: boolean;
+  // Campos documentales para registros históricos 2008–2026
+  esHistorico?: boolean;
+  conteoCaso?: number;
+  nivelRegistro?: string;
+  tipoOriginalCSV?: string;
+  estadoOriginal?: string;
+  gravedadOriginal?: string;
+  recurrente?: string;
+  precisionOriginalCSV?: string;
+  proyecto?: string;
+  canalIngresoCSV?: string;
+  respuestaHistorica?: string;
+  compromisosHistoricos?: string;
+  responsableHistorico?: string;
+  escaladoA?: string;
+  fuenteBibliografica?: string;
+  enlaces?: string[];
+  contaminacion?: string;
+  tipoContaminacion?: string;
+  verificacionDocumental?: string;
+  hallazgoOficial?: string;
+  urlsOficiales?: string[];
+  alcanceEvidencia?: string;
 }
 
 export interface Filtro360State {
@@ -231,6 +254,9 @@ export function filtrarExpedientes360(lista: ExpedienteGeo[], f: Filtro360State)
         e.comunidadNorm.toLowerCase().includes(q) ||
         e.distritoNorm.toLowerCase().includes(q) ||
         e.solicitanteNombrePublico.toLowerCase().includes(q) ||
+        (e.tipoOriginalCSV ?? '').toLowerCase().includes(q) ||
+        (e.fuenteBibliografica ?? '').toLowerCase().includes(q) ||
+        (e.hallazgoOficial ?? '').toLowerCase().includes(q) ||
         coords.includes(q);
       if (!hit) return false;
     }

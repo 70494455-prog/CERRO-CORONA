@@ -48,9 +48,17 @@ export const TerritorioMapaPicker: React.FC<Props> = ({ value, onChange }) => {
   const selectedMarkerRef = useRef<L.CircleMarker | null>(null);
 
   const [vistaSatelite, setVistaSatelite] = useState(false);
+  const [noEncuentroProvincia, setNoEncuentroProvincia] = useState(false);
+  const [noEncuentroDistrito, setNoEncuentroDistrito] = useState(false);
   const [noEncuentroLocalidad, setNoEncuentroLocalidad] = useState(false);
   const [buscandoApi, setBuscandoApi] = useState(false);
   const [resultadosApi, setResultadosApi] = useState<Array<{ display_name: string; lat: string; lon: string }>>([]);
+  const targetZoomRef = useRef<number>(12);
+  const valueRef = useRef<TerritorioSelection>(value);
+
+  useEffect(() => {
+    valueRef.current = value;
+  }, [value]);
 
   const regionObj = useMemo(
     () => REGIONES_PERU.find((r) => r.nombre === value.region),
@@ -120,14 +128,16 @@ export const TerritorioMapaPicker: React.FC<Props> = ({ value, onChange }) => {
     // Click en cualquier punto del mapa para marcar coordenadas
     map.on('click', (ev: L.LeafletMouseEvent) => {
       const { lat, lng } = ev.latlng;
-      const locLabel = value.localidad || `Punto marcado (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
+      const cur = valueRef.current;
+      const locLabel = cur.localidad || `Punto marcado (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
+      targetZoomRef.current = 14;
       onChange({
-        ...value,
+        ...cur,
         noAplica: false,
         lat,
         lng,
         localidad: locLabel,
-        resumenTexto: buildResumen(value.region, value.provincia, value.distrito, locLabel),
+        resumenTexto: buildResumen(cur.region, cur.provincia, cur.distrito, locLabel),
       });
     });
 
@@ -175,7 +185,7 @@ export const TerritorioMapaPicker: React.FC<Props> = ({ value, onChange }) => {
       }).addTo(map);
       marker.bindPopup(`<strong>${value.localidad || 'Ubicación seleccionada'}</strong>`);
       selectedMarkerRef.current = marker;
-      map.setView([value.lat, value.lng], 13, { animate: true });
+      map.setView([value.lat, value.lng], targetZoomRef.current, { animate: true });
     }
   }, [value.lat, value.lng, value.localidad]);
 
@@ -225,7 +235,8 @@ export const TerritorioMapaPicker: React.FC<Props> = ({ value, onChange }) => {
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={() =>
+            onClick={() => {
+              targetZoomRef.current = 14;
               onChange({
                 region: 'Cajamarca',
                 provincia: 'Hualgayoc',
@@ -235,8 +246,8 @@ export const TerritorioMapaPicker: React.FC<Props> = ({ value, onChange }) => {
                 lat: CERRO_CORONA_CENTER.lat,
                 lng: CERRO_CORONA_CENTER.lng,
                 resumenTexto: 'Dentro de Cerro Corona, Hualgayoc, Cajamarca',
-              })
-            }
+              });
+            }}
             className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700"
           >
             <MapPin className="h-3.5 w-3.5" />
@@ -265,6 +276,8 @@ export const TerritorioMapaPicker: React.FC<Props> = ({ value, onChange }) => {
           <button
             type="button"
             onClick={() => {
+              setNoEncuentroProvincia(false);
+              setNoEncuentroDistrito(false);
               setNoEncuentroLocalidad(false);
               setResultadosApi([]);
               onChange({
@@ -309,6 +322,9 @@ export const TerritorioMapaPicker: React.FC<Props> = ({ value, onChange }) => {
               value={value.region}
               onChange={(e) => {
                 const reg = REGIONES_PERU.find((r) => r.nombre === e.target.value);
+                setNoEncuentroProvincia(false);
+                setNoEncuentroDistrito(false);
+                targetZoomRef.current = 8;
                 onChange({
                   region: e.target.value,
                   provincia: '',
@@ -319,11 +335,10 @@ export const TerritorioMapaPicker: React.FC<Props> = ({ value, onChange }) => {
                   lng: reg?.lng,
                   resumenTexto: buildResumen(e.target.value, '', '', ''),
                 });
-                if (reg) mapInstanceRef.current?.setView([reg.lat, reg.lng], 8);
               }}
               className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
             >
-              <option value="">Selecciona la región</option>
+              <option value="">Selecciona la región (25 regiones)</option>
               {REGIONES_PERU.map((r) => (
                 <option key={r.nombre} value={r.nombre}>
                   {r.nombre}
@@ -333,62 +348,132 @@ export const TerritorioMapaPicker: React.FC<Props> = ({ value, onChange }) => {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700">2. Provincia</label>
-            <select
-              disabled={!regionObj}
-              value={value.provincia}
-              onChange={(e) => {
-                const prov = regionObj?.provincias.find((p) => p.nombre === e.target.value);
-                onChange({
-                  ...value,
-                  provincia: e.target.value,
-                  distrito: '',
-                  localidad: '',
-                  noAplica: false,
-                  lat: prov?.lat,
-                  lng: prov?.lng,
-                  resumenTexto: buildResumen(value.region, e.target.value, '', ''),
-                });
-                if (prov) mapInstanceRef.current?.setView([prov.lat, prov.lng], 10);
-              }}
-              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs disabled:bg-slate-100"
-            >
-              <option value="">{regionObj ? 'Selecciona la provincia' : 'Primero elige la región'}</option>
-              {regionObj?.provincias.map((p) => (
-                <option key={p.nombre} value={p.nombre}>
-                  {p.nombre}
+            <div className="flex items-center justify-between">
+              <label className="block text-xs font-semibold text-slate-700">2. Provincia</label>
+              {value.region && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNoEncuentroProvincia((v) => !v);
+                    setNoEncuentroDistrito(false);
+                  }}
+                  className="text-[11px] font-semibold text-amber-700 hover:underline"
+                >
+                  {noEncuentroProvincia ? 'Elegir de lista' : 'Escribir provincia'}
+                </button>
+              )}
+            </div>
+            {!noEncuentroProvincia ? (
+              <select
+                disabled={!regionObj}
+                value={value.provincia}
+                onChange={(e) => {
+                  const prov = regionObj?.provincias.find((p) => p.nombre === e.target.value);
+                  setNoEncuentroDistrito(false);
+                  targetZoomRef.current = 10;
+                  onChange({
+                    ...value,
+                    provincia: e.target.value,
+                    distrito: '',
+                    localidad: '',
+                    noAplica: false,
+                    lat: prov?.lat ?? regionObj?.lat,
+                    lng: prov?.lng ?? regionObj?.lng,
+                    resumenTexto: buildResumen(value.region, e.target.value, '', ''),
+                  });
+                }}
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs disabled:bg-slate-100"
+              >
+                <option value="">
+                  {regionObj ? `Selecciona la provincia (${regionObj.provincias.length})` : 'Primero elige la región'}
                 </option>
-              ))}
-            </select>
+                {regionObj?.provincias.map((p) => (
+                  <option key={p.nombre} value={p.nombre}>
+                    {p.nombre}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                type="text"
+                value={value.provincia}
+                onChange={(e) =>
+                  onChange({
+                    ...value,
+                    provincia: e.target.value,
+                    distrito: '',
+                    noAplica: false,
+                    resumenTexto: buildResumen(value.region, e.target.value, '', value.localidad),
+                  })
+                }
+                placeholder="Escribe el nombre de tu provincia"
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+              />
+            )}
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700">3. Distrito</label>
-            <select
-              disabled={!provinciaObj}
-              value={value.distrito}
-              onChange={(e) => {
-                const dist = provinciaObj?.distritos.find((d) => d.nombre === e.target.value);
-                onChange({
-                  ...value,
-                  distrito: e.target.value,
-                  localidad: '',
-                  noAplica: false,
-                  lat: dist?.lat,
-                  lng: dist?.lng,
-                  resumenTexto: buildResumen(value.region, value.provincia, e.target.value, ''),
-                });
-                if (dist) mapInstanceRef.current?.setView([dist.lat, dist.lng], 12);
-              }}
-              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs disabled:bg-slate-100"
-            >
-              <option value="">{provinciaObj ? 'Selecciona el distrito' : 'Primero elige la provincia'}</option>
-              {provinciaObj?.distritos.map((d) => (
-                <option key={d.nombre} value={d.nombre}>
-                  {d.nombre}
-                </option>
-              ))}
-            </select>
+            <div className="flex items-center justify-between">
+              <label className="block text-xs font-semibold text-slate-700">3. Distrito</label>
+              {value.provincia && (
+                <button
+                  type="button"
+                  onClick={() => setNoEncuentroDistrito((v) => !v)}
+                  className="text-[11px] font-semibold text-amber-700 hover:underline"
+                >
+                  {noEncuentroDistrito ? 'Elegir de lista' : 'Escribir distrito'}
+                </button>
+              )}
+            </div>
+            {!noEncuentroDistrito && provinciaObj ? (
+              <select
+                value={value.distrito}
+                onChange={(e) => {
+                  const dist = provinciaObj.distritos.find((d) => d.nombre === e.target.value);
+                  targetZoomRef.current = 12;
+                  onChange({
+                    ...value,
+                    distrito: e.target.value,
+                    localidad: '',
+                    noAplica: false,
+                    lat: dist?.lat ?? provinciaObj.lat,
+                    lng: dist?.lng ?? provinciaObj.lng,
+                    resumenTexto: buildResumen(value.region, value.provincia, e.target.value, ''),
+                  });
+                }}
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+              >
+                <option value="">Selecciona el distrito ({provinciaObj.distritos.length})</option>
+                {provinciaObj.distritos.map((d) => (
+                  <option key={d.nombre} value={d.nombre}>
+                    {d.nombre}
+                  </option>
+                ))}
+              </select>
+            ) : !value.provincia ? (
+              <select
+                disabled
+                value=""
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-slate-100 px-3 py-2 text-xs text-slate-500"
+              >
+                <option value="">Primero elige la provincia</option>
+              </select>
+            ) : (
+              <input
+                type="text"
+                value={value.distrito}
+                onChange={(e) =>
+                  onChange({
+                    ...value,
+                    distrito: e.target.value,
+                    noAplica: false,
+                    resumenTexto: buildResumen(value.region, value.provincia, e.target.value, value.localidad),
+                  })
+                }
+                placeholder="Escribe el nombre de tu distrito"
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+              />
+            )}
           </div>
 
           <div>
@@ -408,6 +493,7 @@ export const TerritorioMapaPicker: React.FC<Props> = ({ value, onChange }) => {
                 value={value.localidad}
                 onChange={(e) => {
                   const loc = distritoObj.localidades.find((l) => l.nombre === e.target.value);
+                  targetZoomRef.current = 14;
                   onChange({
                     ...value,
                     localidad: e.target.value,
@@ -577,13 +663,18 @@ export const TerritorioMapaPicker: React.FC<Props> = ({ value, onChange }) => {
             </div>
           </div>
 
-          {/* Botones rápidos por región */}
+          {/* Botones rápidos por región (principales y corredor minero) */}
           <div className="flex flex-wrap gap-1.5">
-            {REGIONES_PERU.map((r) => (
+            {REGIONES_PERU.filter((r) =>
+              ['Cajamarca', 'La Libertad', 'Lambayeque', 'Piura', 'Áncash', 'Lima', 'Arequipa', 'Cusco', 'Junín', 'Puno'].includes(r.nombre)
+            ).map((r) => (
               <button
                 key={r.nombre}
                 type="button"
                 onClick={() => {
+                  setNoEncuentroProvincia(false);
+                  setNoEncuentroDistrito(false);
+                  targetZoomRef.current = 8;
                   onChange({
                     region: r.nombre,
                     provincia: '',
@@ -594,7 +685,6 @@ export const TerritorioMapaPicker: React.FC<Props> = ({ value, onChange }) => {
                     lng: r.lng,
                     resumenTexto: buildResumen(r.nombre, '', '', ''),
                   });
-                  mapInstanceRef.current?.setView([r.lat, r.lng], 8);
                 }}
                 className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${
                   value.region === r.nombre

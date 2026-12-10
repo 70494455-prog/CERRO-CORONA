@@ -39,6 +39,10 @@ import {
 import { Map360Canvas, type HeatParams } from './Map360Canvas';
 import { Mapa04Comparador } from './Mapa04Comparador';
 import {
+  HISTORICO_CERRO_CORONA_2008_2026,
+  parseCsvHistoricoCerroCorona,
+} from './datosHistoricos2008_2026';
+import {
   INITIAL_CAPAS_360,
   INITIAL_FILTROS_360,
   enriquecerExpedienteGeo,
@@ -110,11 +114,26 @@ export const CerroCorona360Hub: React.FC<Props> = ({ onAbrirExpedienteEnGestion 
   const [showAlertsDrawer, setShowAlertsDrawer] = useState(false);
   const [queryName, setQueryName] = useState('');
 
-  // Enriquecer expedientes desde la única fuente central
-  const expedientesGeo = useMemo(
-    () => expedientes.map(enriquecerExpedienteGeo),
-    [expedientes]
-  );
+  // Base histórica 2008–2026 (190 registros del archivo Excel institucional + CSV extra)
+  const [incluirHistorico, setIncluirHistorico] = useState(true);
+  const [historicosExtra, setHistoricosExtra] = useState<ExpedienteGeo[]>([]);
+  const [histImportMsg, setHistImportMsg] = useState<string | null>(null);
+
+  // Enriquecer expedientes desde la única fuente central + base histórica 2008–2026 (deduplicando por código)
+  const expedientesGeo = useMemo(() => {
+    const centrales = expedientes.map(enriquecerExpedienteGeo);
+    if (!incluirHistorico) return centrales;
+    const seenCodes = new Set(centrales.map((e) => e.codigoExpediente.toUpperCase()));
+    const combined: ExpedienteGeo[] = [...centrales];
+    [...historicosExtra, ...HISTORICO_CERRO_CORONA_2008_2026].forEach((h) => {
+      const code = h.codigoExpediente.toUpperCase();
+      if (!seenCodes.has(code)) {
+        seenCodes.add(code);
+        combined.push(h);
+      }
+    });
+    return combined;
+  }, [expedientes, incluirHistorico, historicosExtra]);
 
   // Para Mapa 04, omitimos el filtro de año único para permitir comparar A vs B
   const expedientesSinFiltroAnio = useMemo(
@@ -737,6 +756,47 @@ export const CerroCorona360Hub: React.FC<Props> = ({ onAbrirExpedienteEnGestion 
             </label>
           </div>
         )}
+
+        {/* Control rápido Base Histórica 2008–2026 + importador CSV */}
+        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-teal-800/40 pt-2.5 text-[11px]">
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="inline-flex cursor-pointer items-center gap-1.5 font-semibold text-amber-300">
+              <input
+                type="checkbox"
+                checked={incluirHistorico}
+                onChange={(e) => setIncluirHistorico(e.target.checked)}
+                className="accent-amber-500"
+              />
+              Incluir Base Histórica 2008–2026 (
+              {HISTORICO_CERRO_CORONA_2008_2026.length + historicosExtra.length} reg. documentales)
+            </label>
+            {histImportMsg && <span className="text-emerald-300">{histImportMsg}</span>}
+          </div>
+
+          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-teal-700/80 bg-[#05181c] px-2.5 py-1 font-semibold text-teal-200 hover:bg-teal-900/50">
+            <Upload className="h-3 w-3 text-amber-400" />
+            Importar CSV histórico
+            <input
+              type="file"
+              accept=".csv,.txt"
+              className="hidden"
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                const txt = await file.text();
+                const parsed = parseCsvHistoricoCerroCorona(txt);
+                if (parsed.length === 0) {
+                  setHistImportMsg('No se detectaron filas válidas (requiere columna Codigo).');
+                } else {
+                  setHistoricosExtra(parsed);
+                  setIncluirHistorico(true);
+                  setHistImportMsg(`✓ Cargados ${parsed.length} registros adicionales desde ${file.name}`);
+                }
+                e.target.value = '';
+              }}
+            />
+          </label>
+        </div>
       </div>
 
       {/* 6 KPIs Superiores (compartidos en Mapas 01, 02 y 03; Mapa 04 usa sus propios Delta KPIs) */}
@@ -1173,6 +1233,11 @@ export const CerroCorona360Hub: React.FC<Props> = ({ onAbrirExpedienteEnGestion 
                     <div className="flex flex-wrap gap-1.5">
                       <EstadoBadge estado={selectedExp.estado} />
                       <CriticidadBadge criticidad={selectedExp.criticidad} />
+                      {selectedExp.esHistorico && (
+                        <span className="rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-300">
+                          Histórico 2008–2026 · Conteo: {selectedExp.conteoCaso ?? 0}
+                        </span>
+                      )}
                     </div>
                     <h4 className="text-sm font-bold text-white">{selectedExp.asunto}</h4>
                     <p className="leading-relaxed text-teal-100/90">{selectedExp.descripcion}</p>
@@ -1183,8 +1248,25 @@ export const CerroCorona360Hub: React.FC<Props> = ({ onAbrirExpedienteEnGestion 
                         </p>
                       )}
                       <p>
-                        <strong>Grupo:</strong> {getGrupoMeta(selectedExp.grupoCodigo).nombre} · <strong>Tipo:</strong> {selectedExp.tipoCaso}
+                        <strong>Grupo:</strong> {getGrupoMeta(selectedExp.grupoCodigo).nombre} · <strong>Tipo:</strong>{' '}
+                        {selectedExp.tipoOriginalCSV || selectedExp.tipoCaso}
                       </p>
+                      {selectedExp.esHistorico && selectedExp.nivelRegistro && (
+                        <p>
+                          <strong>Nivel registro:</strong> {selectedExp.nivelRegistro} · <strong>Recurrente:</strong>{' '}
+                          {selectedExp.recurrente || 'N/D'}
+                        </p>
+                      )}
+                      {selectedExp.esHistorico && selectedExp.estadoOriginal && (
+                        <p>
+                          <strong>Estado documental:</strong> {selectedExp.estadoOriginal}
+                        </p>
+                      )}
+                      {selectedExp.esHistorico && selectedExp.gravedadOriginal && (
+                        <p>
+                          <strong>Gravedad documental:</strong> {selectedExp.gravedadOriginal}
+                        </p>
+                      )}
                       <p>
                         <strong>Territorio:</strong> {selectedExp.comunidadNorm} ({selectedExp.distritoNorm})
                       </p>
@@ -1196,14 +1278,82 @@ export const CerroCorona360Hub: React.FC<Props> = ({ onAbrirExpedienteEnGestion 
                       </p>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => onAbrirExpedienteEnGestion(selectedExp.id)}
-                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-amber-500 py-2.5 text-xs font-extrabold text-slate-950 hover:bg-amber-400"
-                    >
-                      <ExternalLink className="h-3.5 w-3.5" />
-                      Abrir gestión completa del expediente
-                    </button>
+                    {selectedExp.esHistorico && (
+                      <div className="space-y-2 rounded-xl border border-teal-800/80 bg-[#071d22] p-3 text-[11px] text-teal-100">
+                        {selectedExp.respuestaHistorica && (
+                          <div>
+                            <p className="font-bold text-amber-300">Respuesta documentada:</p>
+                            <p className="text-teal-100/90">{selectedExp.respuestaHistorica}</p>
+                          </div>
+                        )}
+                        {selectedExp.compromisosHistoricos && (
+                          <div>
+                            <p className="font-bold text-emerald-300">Compromisos / Medida:</p>
+                            <p className="text-teal-100/90">{selectedExp.compromisosHistoricos}</p>
+                          </div>
+                        )}
+                        {selectedExp.hallazgoOficial && (
+                          <div>
+                            <p className="font-bold text-sky-300">Hallazgo oficial:</p>
+                            <p className="text-teal-100/90">{selectedExp.hallazgoOficial}</p>
+                          </div>
+                        )}
+                        {(selectedExp.contaminacion || selectedExp.verificacionDocumental) && (
+                          <p className="text-[10px] text-teal-300">
+                            <strong>Contaminación:</strong> {selectedExp.contaminacion || 'N/A'} (
+                            {selectedExp.tipoContaminacion || 'N/A'}) · <strong>Verificación:</strong>{' '}
+                            {selectedExp.verificacionDocumental || 'N/A'}
+                          </p>
+                        )}
+                        {selectedExp.fuenteBibliografica && (
+                          <div>
+                            <p className="font-bold text-teal-300">Fuente:</p>
+                            <p className="text-teal-200/90">{selectedExp.fuenteBibliografica}</p>
+                          </div>
+                        )}
+                        {((selectedExp.urlsOficiales && selectedExp.urlsOficiales.length > 0) ||
+                          (selectedExp.enlaces && selectedExp.enlaces.length > 0)) && (
+                          <div className="space-y-1">
+                            <p className="font-bold text-teal-300">Enlaces documentales:</p>
+                            {Array.from(
+                              new Set([...(selectedExp.urlsOficiales ?? []), ...(selectedExp.enlaces ?? [])])
+                            )
+                              .slice(0, 4)
+                              .map((url, idx) => (
+                                <a
+                                  key={idx}
+                                  href={url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="block truncate text-amber-300 underline hover:text-amber-200"
+                                >
+                                  ↗ {url}
+                                </a>
+                              ))}
+                          </div>
+                        )}
+                        {selectedExp.alcanceEvidencia && (
+                          <p className="border-t border-teal-800/60 pt-1.5 text-[10px] italic text-teal-400">
+                            Alcance de evidencia: {selectedExp.alcanceEvidencia}
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {!selectedExp.esHistorico ? (
+                      <button
+                        type="button"
+                        onClick={() => onAbrirExpedienteEnGestion(selectedExp.id)}
+                        className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-amber-500 py-2.5 text-xs font-extrabold text-slate-950 hover:bg-amber-400"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        Abrir gestión completa del expediente
+                      </button>
+                    ) : (
+                      <div className="rounded-xl border border-teal-800/70 bg-[#05181c] px-3 py-2 text-center text-[11px] font-medium text-teal-300">
+                        Registro documental histórico 2008–2026 (solo lectura en Cerro Corona 360°)
+                      </div>
+                    )}
                   </div>
                 )}
 

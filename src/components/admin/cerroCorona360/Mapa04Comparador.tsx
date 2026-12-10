@@ -54,6 +54,8 @@ export const Mapa04Comparador: React.FC<Props> = ({
   const expsB = useMemo(() => filtrarLado(anioB, territorioB), [expedientesBase, anioB, territorioB, criterioFecha]);
 
   const kpiReg = calcularDeltaValores(expsA.length, expsB.length);
+  const casosUnicosA = expsA.filter((e) => (e.conteoCaso ?? 1) === 1).length;
+  const casosUnicosB = expsB.filter((e) => (e.conteoCaso ?? 1) === 1).length;
   const critA = expsA.filter((e) => e.criticidad === 'N1').length;
   const critB = expsB.filter((e) => e.criticidad === 'N1').length;
   const propCritA = expsA.length > 0 ? (critA / expsA.length) * 100 : 0;
@@ -232,6 +234,34 @@ export const Mapa04Comparador: React.FC<Props> = ({
           </label>
         </div>
 
+        {/* Presets rápidos de series históricas 2008–2026 */}
+        <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-teal-800/40 pt-2.5 text-[11px]">
+          <span className="font-bold text-teal-300">Comparativas rápidas:</span>
+          {[
+            { label: '2008 vs 2025', a: 2008, b: 2025 },
+            { label: '2016 (pico) vs 2025', a: 2016, b: 2025 },
+            { label: '2017 (pico) vs 2026', a: 2017, b: 2026 },
+            { label: '2020 vs 2024', a: 2020, b: 2024 },
+            { label: '2025 vs 2026', a: 2025, b: 2026 },
+          ].map((preset) => (
+            <button
+              key={preset.label}
+              type="button"
+              onClick={() => {
+                setAnioA(preset.a);
+                setAnioB(preset.b);
+              }}
+              className={`rounded-full border px-2.5 py-0.5 font-semibold transition ${
+                anioA === preset.a && anioB === preset.b
+                  ? 'border-amber-400 bg-amber-500/20 text-amber-300'
+                  : 'border-teal-800 bg-[#06181c] text-teal-200 hover:bg-teal-900/50'
+              }`}
+            >
+              {preset.label}
+            </button>
+          ))}
+        </div>
+
         {ventanaDesigual && (
           <div className="mt-3 flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
             <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
@@ -255,7 +285,7 @@ export const Mapa04Comparador: React.FC<Props> = ({
             </span>
           </div>
           <p className="mt-1 text-[11px] text-teal-300/80">
-            A ({anioA}): {expsA.length} → B ({anioB}): {expsB.length}
+            A ({anioA}): {expsA.length} ({casosUnicosA} caso/s base) → B ({anioB}): {expsB.length} ({casosUnicosB} caso/s base)
           </p>
         </div>
 
@@ -497,8 +527,8 @@ export const Mapa04Comparador: React.FC<Props> = ({
                     title={`${s.anio}: ${s.count} expediente(s)`}
                     className="group flex flex-1 flex-col items-center justify-end h-full"
                   >
-                    <span className="mb-1 text-[9px] font-bold text-teal-200 opacity-0 group-hover:opacity-100">
-                      {s.count}
+                    <span className="mb-1 text-[9px] font-bold text-teal-200">
+                      {s.count > 0 ? s.count : ''}
                     </span>
                     <div
                       className={`w-full rounded-t transition ${
